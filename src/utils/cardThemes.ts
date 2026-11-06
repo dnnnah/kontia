@@ -1,4 +1,4 @@
-import { BancoId, RedPago } from '../types';
+import { BancoId } from '../types';
 
 export interface CardTheme {
   id: BancoId;

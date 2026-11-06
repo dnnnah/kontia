@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { X, UserPlus } from 'lucide-react';
 import { db } from '../db';
-import { TipoCliente } from '../types';
+import { TipoDeuda } from '../types';
 
 interface Props {
   isOpen: boolean;
@@ -9,12 +9,19 @@ interface Props {
   onCreated?: (clienteId: number) => void;
 }
 
-const TIPOS_CLIENTE: TipoCliente[] = ['Familia', 'Amigos', 'Conocidos', 'Tienda en línea', 'Trabajo', 'Otro'];
+const TIPOS_DEUDA: TipoDeuda[] = [
+  'Préstamo personal',
+  'Compra con tarjeta',
+  'Servicio compartido',
+  'Venta / Negocio',
+  'Familiar',
+  'Otro',
+];
 
 export default function ClienteModal({ isOpen, onClose, onCreated }: Props) {
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
-  const [tipoCliente, setTipoCliente] = useState<TipoCliente>('Amigos');
+  const [tipoDeuda, setTipoDeuda] = useState<TipoDeuda>('Préstamo personal');
   const [cargando, setCargando] = useState(false);
 
   if (!isOpen) return null;
@@ -28,7 +35,8 @@ export default function ClienteModal({ isOpen, onClose, onCreated }: Props) {
       const id = await db.clientes.add({
         nombre: nombre.trim(),
         telefono: telefono.trim(),
-        tipo_cliente: tipoCliente,
+        tipo_deuda: tipoDeuda,
+        tipo_cliente: tipoDeuda,
         token_compartir: crypto.randomUUID(),
         fecha_creacion: new Date().toISOString(),
       });
@@ -87,13 +95,13 @@ export default function ClienteModal({ isOpen, onClose, onCreated }: Props) {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-primary mb-1">Tipo de Cliente</label>
+            <label className="block text-xs font-semibold text-primary mb-1">Tipo de Deuda *</label>
             <select
-              value={tipoCliente}
-              onChange={(e) => setTipoCliente(e.target.value as TipoCliente)}
+              value={tipoDeuda}
+              onChange={(e) => setTipoDeuda(e.target.value as TipoDeuda)}
               className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-white focus:outline-none focus:ring-2 focus:ring-primary"
             >
-              {TIPOS_CLIENTE.map((tipo) => (
+              {TIPOS_DEUDA.map((tipo) => (
                 <option key={tipo} value={tipo}>
                   {tipo}
                 </option>
