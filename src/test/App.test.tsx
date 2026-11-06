@@ -2,10 +2,10 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import App from '../App';
 
-describe('FinanzasControl PWA App', () => {
+describe('kontia PWA App', () => {
   it('renderiza la marca de la aplicación y el encabezado profesional', () => {
     render(<App />);
-    expect(screen.getByText('FinanzasControl')).toBeInTheDocument();
+    expect(screen.getByText('kontia')).toBeInTheDocument();
     expect(screen.getByText('Control de Cobros & Tarjetas')).toBeInTheDocument();
     expect(screen.queryByText(/Offline Ready/i)).not.toBeInTheDocument();
   });

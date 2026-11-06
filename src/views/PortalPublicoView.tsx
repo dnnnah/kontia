@@ -52,15 +52,19 @@ export default function PortalPublicoView() {
   return (
     <div className="min-h-screen bg-background text-primary py-8 px-4 sm:px-6">
       <div className="max-w-2xl mx-auto space-y-6">
-        {/* Encabezado Institucional */}
+        {/* Encabezado Institucional kontia */}
         <header className="bg-card rounded-2xl border border-border p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="w-7 h-7 rounded bg-primary text-white font-bold flex items-center justify-center text-xs">
-                FC
+              <span className="w-7 h-7 rounded-lg bg-primary text-white font-extrabold flex items-center justify-center text-xs">
+                K
               </span>
+              <span className="text-xs font-extrabold text-primary lowercase tracking-tight">
+                kontia
+              </span>
+              <span className="text-muted text-xs">•</span>
               <span className="text-xs font-semibold text-muted uppercase tracking-wider">
-                Portal de Transparencia Financiera
+                Transparencia Financiera
               </span>
             </div>
             <h1 className="text-xl font-bold text-primary mt-2">Estado de Cuenta de {cliente.nombre}</h1>
@@ -164,7 +168,7 @@ export default function PortalPublicoView() {
 
         {/* Footer */}
         <footer className="text-center text-[11px] text-muted py-4">
-          <p>FinanzasControl PWA • Portal Seguro y Transparente</p>
+          <p>kontia • Portal Seguro y Transparente</p>
         </footer>
       </div>
     </div>

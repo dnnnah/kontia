@@ -11,8 +11,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'apple-touch-icon.png'],
       manifest: {
-        name: 'FinanzasControl PWA',
-        short_name: 'FinanzasCtrl',
+        name: 'kontia',
+        short_name: 'kontia',
+        description: 'kontia - Control inteligente de cobros, deudas y tarjetas',
         theme_color: '#0F172A',
         background_color: '#F8FAFC',
         display: 'standalone',

@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Pruebas E2E - FinanzasControl PWA', () => {
+test.describe('Pruebas E2E - kontia PWA', () => {
   test('carga el dashboard principal con la marca institucional', async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveTitle(/FinanzasControl PWA/i);
-    await expect(page.locator('text=FinanzasControl').first()).toBeVisible();
+    await expect(page).toHaveTitle(/kontia/i);
+    await expect(page.locator('text=kontia').first()).toBeVisible();
     await expect(page.locator('text=Control de Cobros & Tarjetas').first()).toBeVisible();
   });
 
