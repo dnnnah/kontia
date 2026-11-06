@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { X, UserPlus, UserCheck } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
-import { Cliente, TipoDeuda } from '../types';
+import { Cliente, TipoDeuda, CategoriaDeuda } from '../types';
 
 interface Props {
   isOpen: boolean;
@@ -29,9 +30,12 @@ export default function ClienteModal({
   onCreated,
   onUpdated,
 }: Props) {
+  const todasCategorias = useLiveQuery(() => db.categorias_deuda.toArray(), []) || [];
+  const categoriasUsuario = todasCategorias.filter((c: CategoriaDeuda) => !c.usuario_id || c.usuario_id === usuarioId);
+
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
-  const [tipoDeuda, setTipoDeuda] = useState<TipoDeuda>('Préstamo personal');
+  const [tipoDeuda, setTipoDeuda] = useState<string>('Préstamo personal');
   const [cargando, setCargando] = useState(false);
 
   const esEdicion = Boolean(clienteParaEditar && clienteParaEditar.id);
@@ -157,7 +161,7 @@ export default function ClienteModal({
             <label className="block text-xs font-semibold text-primary mb-1">Tipo de Deuda *</label>
             <select
               value={tipoDeuda}
-              onChange={(e) => setTipoDeuda(e.target.value as TipoDeuda)}
+              onChange={(e) => setTipoDeuda(e.target.value)}
               className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-primary font-medium"
             >
               {TIPOS_DEUDA.map((tipo) => (
@@ -165,6 +169,13 @@ export default function ClienteModal({
                   {tipo}
                 </option>
               ))}
+              {categoriasUsuario
+                .filter((cat: CategoriaDeuda) => !TIPOS_DEUDA.includes(cat.nombre as any))
+                .map((cat: CategoriaDeuda) => (
+                  <option key={cat.id} value={cat.nombre}>
+                    {cat.nombre}
+                  </option>
+                ))}
             </select>
           </div>
 

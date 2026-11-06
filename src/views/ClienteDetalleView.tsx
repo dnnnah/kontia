@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowLeft,
@@ -16,6 +16,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { db } from '../db';
+import { eliminarClienteCompleto } from '../services/syncService';
 import { calcularSaldoCliente, formatearMoneda } from '../utils/calculations';
 import { resolverTemaTarjeta } from '../utils/cardThemes';
 import { generarEnlaceWhatsApp } from '../utils/whatsapp';
@@ -25,6 +26,7 @@ import PagoModal from '../components/PagoModal';
 import ClienteModal from '../components/ClienteModal';
 
 export default function ClienteDetalleView() {
+  const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const clienteId = parseInt(id || '0', 10);
 
@@ -122,7 +124,7 @@ export default function ClienteDetalleView() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleCopiarLink}
@@ -141,6 +143,25 @@ export default function ClienteDetalleView() {
               <MessageCircle className="w-4 h-4" />
               <span>WhatsApp</span>
             </a>
+
+            <button
+              type="button"
+              onClick={async () => {
+                if (
+                  confirm(
+                    `¿Estás seguro de eliminar a ${cliente.nombre}?\n\nEsta acción eliminará permanentemente al cliente con todas sus deudas y abonos asociados tanto localmente como en la nube.`
+                  )
+                ) {
+                  await eliminarClienteCompleto(clienteId);
+                  navigate('/');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 text-xs font-bold text-status-danger hover:bg-red-50 transition shadow-2xs"
+              title="Eliminar este cliente"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Eliminar</span>
+            </button>
           </div>
         </div>
 
