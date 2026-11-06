@@ -9,18 +9,111 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png'],
+      includeAssets: [
+        'favicon.ico',
+        'favicon-16x16.png',
+        'favicon-32x32.png',
+        'apple-touch-icon.png',
+        'apple-touch-icon-180x180.png',
+        'apple-touch-icon-152x152.png',
+        'apple-touch-icon-120x120.png',
+        'logo.svg',
+        'logo-maskable.svg',
+      ],
       manifest: {
-        name: 'kontia',
+        name: 'kontia • Control Financiero',
         short_name: 'kontia',
-        description: 'kontia - Control inteligente de cobros, deudas y tarjetas',
+        description: 'Control inteligente de cobros, deudas y tarjetas bancarias offline-first',
         theme_color: '#0F172A',
-        background_color: '#F8FAFC',
+        background_color: '#0F172A',
         display: 'standalone',
+        orientation: 'portrait-primary',
         start_url: '/',
-        icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+        scope: '/',
+        id: '/',
+        lang: 'es-MX',
+        categories: ['finance', 'productivity', 'utilities'],
+        icons: [
+          {
+            src: '/pwa-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/pwa-maskable-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+          {
+            src: '/pwa-maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+          {
+            src: '/logo.svg',
+            sizes: 'any',
+            type: 'image/svg+xml',
+          },
+        ],
+        shortcuts: [
+          {
+            name: 'Resumen Financiero',
+            short_name: 'Dashboard',
+            description: 'Ver clientes y resumen de cobros',
+            url: '/',
+            icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+          },
+          {
+            name: 'Tarjetas de Crédito',
+            short_name: 'Tarjetas',
+            description: 'Ver fechas de corte y límites de pago',
+            url: '/tarjetas',
+            icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+          },
+        ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,ico,png,svg}'] },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'google-fonts-cache',
+              expiration: {
+                maxEntries: 10,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'gstatic-fonts-cache',
+              expiration: {
+                maxEntries: 10,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
+      },
     }),
   ],
   resolve: { alias: { '@': path.resolve(__dirname, './src') } },
