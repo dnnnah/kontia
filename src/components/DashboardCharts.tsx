@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { MessageCircle, CheckCircle2, TrendingUp } from 'lucide-react';
 import { Deuda, Pago, Cliente } from '../types';
 import { formatearMoneda } from '../utils/calculations';
+import { generarEnlaceWhatsApp } from '../utils/whatsapp';
 
 interface Props {
   clientes: Cliente[];
@@ -8,23 +10,13 @@ interface Props {
   pagos: Pago[];
 }
 
-const COLORES_DONUT = [
-  '#0F172A', // Slate 900
-  '#059669', // Emerald
-  '#2563EB', // Blue
-  '#D97706', // Amber
-  '#820AD1', // Purple (Nu)
-  '#DC2626', // Red
-  '#475569', // Slate 600
-];
-
 export default function DashboardCharts({ clientes, deudas, pagos }: Props) {
   const [periodo, setPeriodo] = useState<3 | 12>(3);
 
   const mesesNombres = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   const hoy = new Date();
 
-  // Calcular meses según el período (3 meses o 12 meses)
+  // 1. Comparativa mensual (3 vs 12 meses)
   const mesesData: { label: string; mesIndex: number; anio: number; deudas: number; pagos: number }[] = [];
   const cantidadMeses = periodo;
 
@@ -55,34 +47,33 @@ export default function DashboardCharts({ clientes, deudas, pagos }: Props) {
   const totalDeudaPeriodo = mesesData.reduce((acc, m) => acc + m.deudas, 0);
   const totalPagosPeriodo = mesesData.reduce((acc, m) => acc + m.pagos, 0);
 
-  // 2. Datos para la gráfica Donut por Tipo de Deuda
-  const mapaTipos: Record<string, number> = {};
-  clientes.forEach((c) => {
-    const tipo = c.tipo_deuda || c.tipo_cliente || 'Otro';
-    const deudasCliente = deudas.filter((d) => d.cliente_id === c.id);
-    const pagosCliente = pagos.filter((p) => p.cliente_id === c.id);
-    const totalDeuda = deudasCliente.reduce((acc, d) => acc + (d.monto_total || 0), 0);
-    const totalPagado = pagosCliente.reduce((acc, p) => acc + (p.monto || 0), 0);
+  // 2. Panel de Eficiencia de Cobranza & Top Deudores (Reemplazo útil del donut)
+  const clientesConSaldo = clientes.map((c) => {
+    const deudasC = deudas.filter((d) => d.cliente_id === c.id);
+    const pagosC = pagos.filter((p) => p.cliente_id === c.id);
+    const totalDeuda = deudasC.reduce((acc, d) => acc + (d.monto_total || 0), 0);
+    const totalPagado = pagosC.reduce((acc, p) => acc + (p.monto || 0), 0);
     const saldo = Math.max(0, totalDeuda - totalPagado);
-    mapaTipos[tipo] = (mapaTipos[tipo] || 0) + saldo;
+    return { ...c, totalDeuda, totalPagado, saldo };
   });
 
-  const totalSaldoDistribucion = Object.values(mapaTipos).reduce((acc, val) => acc + val, 0);
-  const segmentosDonut = Object.entries(mapaTipos)
-    .filter(([_, val]) => val > 0)
-    .map(([tipo, monto], index) => {
-      const porcentaje = totalSaldoDistribucion > 0 ? (monto / totalSaldoDistribucion) * 100 : 0;
-      return {
-        tipo,
-        monto,
-        porcentaje,
-        color: COLORES_DONUT[index % COLORES_DONUT.length],
-      };
-    });
+  const totalHistoricoDeuda = deudas.reduce((acc, d) => acc + (d.monto_total || 0), 0);
+  const totalHistoricoPagado = pagos.reduce((acc, p) => acc + (p.monto || 0), 0);
+  const saldoTotalCobrar = Math.max(0, totalHistoricoDeuda - totalHistoricoPagado);
 
-  let acumulado = 0;
-  const radio = 38;
-  const circunferencia = 2 * Math.PI * radio;
+  const porcentajeRecuperacion =
+    totalHistoricoDeuda > 0
+      ? Math.min(100, (totalHistoricoPagado / totalHistoricoDeuda) * 100)
+      : 100;
+
+  // Top 3 clientes con mayor adeudo pendiente
+  const topDeudores = [...clientesConSaldo]
+    .filter((c) => c.saldo > 0)
+    .sort((a, b) => b.saldo - a.saldo)
+    .slice(0, 3);
+
+  const clientesAlCorriente = clientesConSaldo.filter((c) => c.saldo <= 0).length;
+  const clientesConDeuda = clientesConSaldo.filter((c) => c.saldo > 0).length;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -99,7 +90,6 @@ export default function DashboardCharts({ clientes, deudas, pagos }: Props) {
               </p>
             </div>
 
-            {/* Toggle de Periodo */}
             <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200/60 self-start sm:self-auto">
               <button
                 type="button"
@@ -158,65 +148,96 @@ export default function DashboardCharts({ clientes, deudas, pagos }: Props) {
         </div>
       </div>
 
-      {/* Gráfica Donut por Tipo de Deuda */}
-      <div className="bg-card p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+      {/* Panel de Eficiencia de Cobranza & Top Deudores (Reemplazo del Donut) */}
+      <div className="bg-card p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between space-y-4">
         <div>
-          <h3 className="text-xs font-bold text-primary uppercase tracking-wider">
-            Distribución del Saldo por Tipo de Deuda
-          </h3>
-          <p className="text-[11px] text-muted mt-0.5">Porcentaje del saldo total por cobrar</p>
-
-          {segmentosDonut.length === 0 ? (
-            <div className="h-44 flex items-center justify-center text-xs text-muted">
-              No hay saldos pendientes para graficar
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-xs font-bold text-primary uppercase tracking-wider">
+                Eficiencia de Cobro & Prioridades
+              </h3>
+              <p className="text-[11px] text-muted mt-0.5">Tasa de recuperación y clientes con mayor saldo</p>
             </div>
-          ) : (
-            <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-6">
-              <div className="relative w-32 h-32 shrink-0">
-                <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-                  <circle cx="50" cy="50" r={radio} fill="transparent" stroke="#F1F5F9" strokeWidth="14" />
-                  {segmentosDonut.map((seg, idx) => {
-                    const strokeDasharray = `${(seg.porcentaje * circunferencia) / 100} ${circunferencia}`;
-                    const strokeDashoffset = -((acumulado * circunferencia) / 100);
-                    acumulado += seg.porcentaje;
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-status-success flex items-center justify-center">
+              <TrendingUp className="w-4 h-4" />
+            </div>
+          </div>
 
-                    return (
-                      <circle
-                        key={idx}
-                        cx="50"
-                        cy="50"
-                        r={radio}
-                        fill="transparent"
-                        stroke={seg.color}
-                        strokeWidth="14"
-                        strokeDasharray={strokeDasharray}
-                        strokeDashoffset={strokeDashoffset}
-                        className="transition-all duration-300 hover:opacity-85"
-                      />
-                    );
-                  })}
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-                  <span className="text-[10px] text-muted font-bold uppercase">Total</span>
-                  <span className="text-xs font-extrabold text-primary">
-                    {formatearMoneda(totalSaldoDistribucion)}
-                  </span>
-                </div>
+          {/* Tasa de recuperación */}
+          <div className="mt-4 p-3 bg-slate-50/80 rounded-xl border border-slate-200/60 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-primary">Tasa de Recuperación Global</span>
+              <span className="font-extrabold text-status-success">{porcentajeRecuperacion.toFixed(1)}%</span>
+            </div>
+            <div className="w-full bg-slate-200/70 h-2 rounded-full overflow-hidden">
+              <div
+                style={{ width: `${porcentajeRecuperacion}%` }}
+                className="bg-emerald-500 h-full rounded-full transition-all duration-500"
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-muted pt-0.5">
+              <span>Recuperado: {formatearMoneda(totalHistoricoPagado)}</span>
+              <span>Por cobrar: {formatearMoneda(saldoTotalCobrar)}</span>
+            </div>
+          </div>
+
+          {/* Top Deudores para cobro inmediato */}
+          <div className="mt-3.5 space-y-2">
+            <span className="text-[11px] font-bold text-muted uppercase tracking-wider block">
+              Prioridad de Cobro ({topDeudores.length})
+            </span>
+
+            {topDeudores.length === 0 ? (
+              <div className="p-4 bg-emerald-50/60 rounded-xl border border-emerald-100 text-center">
+                <CheckCircle2 className="w-5 h-5 text-status-success mx-auto mb-1" />
+                <p className="text-xs font-bold text-emerald-900">¡Cartera al corriente!</p>
+                <p className="text-[11px] text-emerald-700">No hay adeudos pendientes por cobrar en este momento.</p>
               </div>
+            ) : (
+              <div className="space-y-1.5">
+                {topDeudores.map((c) => {
+                  const portalUrl = `${window.location.origin}/portal/${c.token_compartir}`;
+                  const waUrl = generarEnlaceWhatsApp(c, c.saldo, portalUrl);
 
-              <div className="flex-1 w-full space-y-1.5 text-xs">
-                {segmentosDonut.map((seg, idx) => (
-                  <div key={idx} className="flex items-center justify-between text-[11px]">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: seg.color }} />
-                      <span className="text-primary font-medium">{seg.tipo}</span>
+                  return (
+                    <div
+                      key={c.id}
+                      className="p-2.5 bg-white rounded-xl border border-slate-100 shadow-2xs flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-primary truncate leading-tight">{c.nombre}</p>
+                        <span className="text-[10px] text-muted block truncate">
+                          {c.tipo_deuda || 'Préstamo personal'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-extrabold text-status-danger text-xs">
+                          {formatearMoneda(c.saldo)}
+                        </span>
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title="Enviar recordatorio por WhatsApp"
+                          className="p-1.5 rounded-lg bg-emerald-50 text-status-success hover:bg-emerald-100 transition"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
                     </div>
-                    <span className="font-bold text-muted">{seg.porcentaje.toFixed(1)}%</span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
-            </div>
-          )}
+            )}
+          </div>
+        </div>
+
+        {/* Resumen rápido de cartera */}
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-muted">
+          <span>{clientesConDeuda} clientes con adeudo</span>
+          <span>{clientesAlCorriente} clientes al corriente</span>
         </div>
       </div>
     </div>

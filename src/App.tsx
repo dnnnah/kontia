@@ -29,12 +29,12 @@ function Navbar() {
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-slate-900 to-slate-800 text-white font-extrabold flex items-center justify-center text-sm shadow-xs group-hover:scale-105 transition">
-              FC
+              K
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-extrabold text-primary tracking-tight leading-none">
-                  FinanzasControl
+                <h1 className="text-base font-extrabold text-primary tracking-tight leading-none lowercase">
+                  kontia
                 </h1>
                 <span className="hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
                   PRO

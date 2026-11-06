@@ -120,13 +120,15 @@ export default function ClienteModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-primary mb-1">Teléfono</label>
+            <label className="block text-xs font-semibold text-primary mb-1">Teléfono (solo dígitos)</label>
             <input
               type="tel"
+              inputMode="numeric"
+              pattern="[0-9]*"
               value={telefono}
-              onChange={(e) => setTelefono(e.target.value)}
-              placeholder="Ej. 55 1234 5678"
-              className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+              onChange={(e) => setTelefono(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              placeholder="Ej. 5512345678 (10 dígitos)"
+              className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium font-mono"
             />
           </div>
 

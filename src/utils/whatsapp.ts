@@ -4,10 +4,10 @@ import { formatearMoneda } from './calculations';
 export function generarMensajeCobroWhatsApp(cliente: Cliente, saldoPendiente: number, urlPortal: string): string {
   const montoTexto = formatearMoneda(saldoPendiente);
   if (saldoPendiente <= 0) {
-    return `Hola ${cliente.nombre}, te comparto tu estado de cuenta en FinanzasControl. Tu cuenta se encuentra completamente saldada ($0.00). Puedes consultar el desglose de movimientos aquí: ${urlPortal}`;
+    return `Hola ${cliente.nombre}, te comparto tu estado de cuenta en kontia. Tu cuenta se encuentra completamente saldada ($0.00). Puedes consultar el desglose de movimientos aquí: ${urlPortal}`;
   }
 
-  return `Hola ${cliente.nombre}, te comparto el enlace a tu estado de cuenta actualizado en FinanzasControl. Tu saldo actual pendiente es de ${montoTexto}. Puedes consultar el detalle de movimientos aquí: ${urlPortal}`;
+  return `Hola ${cliente.nombre}, te comparto el enlace a tu estado de cuenta actualizado en kontia. Tu saldo actual pendiente es de ${montoTexto}. Puedes consultar el detalle de movimientos aquí: ${urlPortal}`;
 }
 
 export function generarEnlaceWhatsApp(cliente: Cliente, saldoPendiente: number, urlPortal: string): string {
