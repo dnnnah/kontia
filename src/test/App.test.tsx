@@ -3,23 +3,26 @@ import { describe, it, expect } from 'vitest';
 import App from '../App';
 
 describe('FinanzasControl PWA App', () => {
-  it('renders application brand and header correctly', () => {
+  it('renderiza la marca de la aplicación y el encabezado profesional', () => {
     render(<App />);
     expect(screen.getByText('FinanzasControl')).toBeInTheDocument();
-    expect(screen.getByText(/Offline Ready/i)).toBeInTheDocument();
+    expect(screen.getByText('Control de Cobros & Tarjetas')).toBeInTheDocument();
+    expect(screen.queryByText(/Offline Ready/i)).not.toBeInTheDocument();
   });
 
-  it('displays the key financial metrics cards', () => {
+  it('muestra las tarjetas de métricas financieras clave', () => {
     render(<App />);
     expect(screen.getByText('Total Clientes')).toBeInTheDocument();
     expect(screen.getByText('Deuda Total')).toBeInTheDocument();
-    expect(screen.getByText('Total Pagado')).toBeInTheDocument();
-    expect(screen.getByText('Adeudo Pendiente')).toBeInTheDocument();
+    expect(screen.getByText('Total Recuperado')).toBeInTheDocument();
+    expect(screen.getByText('Saldo por Cobrar')).toBeInTheDocument();
   });
 
-  it('renders quick action buttons', () => {
+  it('renderiza las opciones de navegación y botón de nuevo cliente', () => {
     render(<App />);
-    expect(screen.getByText('+ Nuevo Cliente')).toBeInTheDocument();
-    expect(screen.getByText('+ Registrar Pago')).toBeInTheDocument();
+    const botonesNuevoCliente = screen.getAllByRole('button', { name: /nuevo cliente/i });
+    expect(botonesNuevoCliente.length).toBeGreaterThan(0);
+    const enlacesTarjetas = screen.getAllByRole('link', { name: /tarjetas/i });
+    expect(enlacesTarjetas.length).toBeGreaterThan(0);
   });
 });

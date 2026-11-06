@@ -1,56 +1,125 @@
-import { Users, ArrowUpRight, ArrowDownLeft, Wallet } from 'lucide-react';
+import { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
+import { LayoutDashboard, CreditCard } from 'lucide-react';
+import { inicializarCategoriasPorDefecto } from './db';
+import DashboardView from './views/DashboardView';
+import ClienteDetalleView from './views/ClienteDetalleView';
+import PortalPublicoView from './views/PortalPublicoView';
+import TarjetasView from './views/TarjetasView';
 
-export default function App() {
-  const metrics = [
-    { title: 'Total Clientes', value: '0', sub: 'Activos', icon: Users, color: 'text-muted' },
-    { title: 'Deuda Total', value: '$0.00', sub: 'Histórica', icon: ArrowUpRight, color: 'text-status-danger' },
-    { title: 'Total Pagado', value: '$0.00', sub: 'Abonos', icon: ArrowDownLeft, color: 'text-status-success' },
-    { title: 'Adeudo Pendiente', value: '$0.00', sub: 'Por cobrar', icon: Wallet, color: 'text-status-warning' },
+function Navbar() {
+  const location = useLocation();
+  const esPortal = location.pathname.startsWith('/portal');
+
+  if (esPortal) return null;
+
+  const navLinks = [
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/tarjetas', label: 'Tarjetas', icon: CreditCard },
   ];
 
   return (
-    <div className="min-h-screen bg-background text-primary flex flex-col justify-between">
-      <header className="bg-card border-b border-border px-4 py-3 sm:px-6 sticky top-0 z-10 safe-top">
+    <>
+      {/* Top Header para Escritorio */}
+      <header className="bg-card/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 px-4 py-2.5 sm:px-6 safe-top shadow-2xs">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-primary text-white font-bold flex items-center justify-center">FC</div>
-            <div>
-              <h1 className="text-base font-bold text-primary leading-tight">FinanzasControl</h1>
-              <p className="text-xs text-muted">Gestión de Cobros & Tarjetas PWA</p>
+          <Link to="/" className="flex items-center gap-3 group">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-slate-900 to-slate-800 text-white font-extrabold flex items-center justify-center text-sm shadow-xs group-hover:scale-105 transition">
+              FC
             </div>
-          </div>
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-status-success">Offline Ready</span>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-extrabold text-primary tracking-tight leading-none">
+                  FinanzasControl
+                </h1>
+                <span className="hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                  PRO
+                </span>
+              </div>
+              <p className="text-[11px] text-muted font-medium mt-0.5">Control de Cobros & Tarjetas</p>
+            </div>
+          </Link>
+
+          {/* Enlaces de escritorio */}
+          <nav className="hidden sm:flex items-center gap-2 bg-slate-100/80 p-1 rounded-xl border border-slate-200/60">
+            {navLinks.map((l) => {
+              const Icon = l.icon;
+              const activo = location.pathname === l.to;
+              return (
+                <Link
+                  key={l.to}
+                  to={l.to}
+                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    activo
+                      ? 'bg-white text-primary shadow-2xs'
+                      : 'text-muted hover:text-primary hover:bg-white/50'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{l.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 space-y-6 flex-1">
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {metrics.map((m) => {
-            const Icon = m.icon;
+      {/* Menú de Navegación Inferior para Móviles (PWA Dock) */}
+      <nav className="sm:hidden bg-card/95 backdrop-blur-md border-t border-slate-200/80 fixed bottom-0 left-0 right-0 z-40 safe-bottom shadow-lg">
+        <div className="grid grid-cols-2 px-6 py-2">
+          {navLinks.map((l) => {
+            const Icon = l.icon;
+            const activo = location.pathname === l.to;
             return (
-              <div key={m.title} className="bg-card p-4 rounded-xl border border-border shadow-sm">
-                <div className="flex items-center justify-between text-muted text-xs font-medium">
-                  <span>{m.title}</span>
-                  <Icon className={`w-4 h-4 ${m.color}`} />
+              <Link
+                key={l.to}
+                to={l.to}
+                className={`flex flex-col items-center py-1 text-[11px] transition ${
+                  activo ? 'text-primary font-bold' : 'text-muted hover:text-primary font-medium'
+                }`}
+              >
+                <div className={`p-1 rounded-lg ${activo ? 'bg-slate-100' : ''}`}>
+                  <Icon className="w-5 h-5" />
                 </div>
-                <p className="text-2xl font-bold mt-2">{m.value}</p>
-                <p className="text-xs text-muted mt-1">{m.sub}</p>
-              </div>
+                <span className="mt-0.5">{l.label}</span>
+              </Link>
             );
           })}
-        </section>
+        </div>
+      </nav>
+    </>
+  );
+}
 
-        <section className="bg-card rounded-xl border border-border p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-semibold">Bienvenido a FinanzasControl</h2>
-            <p className="text-sm text-muted">Comienza registrando tu primer cliente o asociando tarjetas bancarias.</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:bg-slate-800 transition">+ Nuevo Cliente</button>
-            <button type="button" className="px-4 py-2 rounded-lg border border-border bg-white text-primary text-sm font-medium hover:bg-slate-50 transition">+ Registrar Pago</button>
-          </div>
-        </section>
+function Layout({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const esPortal = location.pathname.startsWith('/portal');
+
+  return (
+    <div className="min-h-screen bg-background text-primary flex flex-col justify-between antialiased">
+      <Navbar />
+      <main className={`max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 flex-1 ${!esPortal ? 'pb-24 sm:pb-8' : ''}`}>
+        {children}
       </main>
     </div>
+  );
+}
+
+export default function App() {
+  useEffect(() => {
+    inicializarCategoriasPorDefecto();
+  }, []);
+
+  return (
+    <BrowserRouter>
+      <Layout>
+        <Routes>
+          <Route path="/" element={<DashboardView />} />
+          <Route path="/clientes/:id" element={<ClienteDetalleView />} />
+          <Route path="/tarjetas" element={<TarjetasView />} />
+          <Route path="/portal/:token" element={<PortalPublicoView />} />
+        </Routes>
+      </Layout>
+    </BrowserRouter>
   );
 }
