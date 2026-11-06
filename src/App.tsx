@@ -20,8 +20,8 @@ function Navbar() {
 
   return (
     <>
-      {/* Top Header para Escritorio */}
-      <header className="bg-card/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 px-4 py-2.5 sm:px-6 safe-top shadow-2xs">
+      {/* Top Header para Escritorio con espacio superior holgado */}
+      <header className="bg-card/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 px-4 pt-5 pb-3.5 sm:px-8 sm:pt-6 sm:pb-4 safe-top shadow-2xs">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-slate-900 to-slate-800 text-white font-extrabold flex items-center justify-center text-sm shadow-xs group-hover:scale-105 transition">
@@ -98,7 +98,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background text-primary flex flex-col justify-between antialiased">
       <Navbar />
-      <main className={`max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 flex-1 ${!esPortal ? 'pb-24 sm:pb-8' : ''}`}>
+      <main className={`max-w-6xl mx-auto w-full px-4 sm:px-8 pt-6 sm:pt-8 flex-1 ${!esPortal ? 'pb-28 sm:pb-12' : 'pb-8'}`}>
         {children}
       </main>
     </div>
