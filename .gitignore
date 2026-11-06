@@ -6,3 +6,4 @@ dist-ssr
 test-results/
 playwright-report/
 .netlify
+package-lock.json
