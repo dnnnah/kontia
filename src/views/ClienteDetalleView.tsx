@@ -11,6 +11,7 @@ import {
   CreditCard,
   Banknote,
   MessageCircle,
+  Pencil,
 } from 'lucide-react';
 import { db } from '../db';
 import { calcularSaldoCliente, formatearMoneda } from '../utils/calculations';
@@ -19,6 +20,7 @@ import { generarEnlaceWhatsApp } from '../utils/whatsapp';
 import { BadgeRedPago } from '../components/VisualCreditCard';
 import DeudaModal from '../components/DeudaModal';
 import PagoModal from '../components/PagoModal';
+import ClienteModal from '../components/ClienteModal';
 
 export default function ClienteDetalleView() {
   const { id } = useParams<{ id: string }>();
@@ -32,6 +34,7 @@ export default function ClienteDetalleView() {
 
   const [modalDeudaOpen, setModalDeudaOpen] = useState(false);
   const [modalPagoOpen, setModalPagoOpen] = useState(false);
+  const [modalEditarOpen, setModalEditarOpen] = useState(false);
   const [copiado, setCopiado] = useState(false);
 
   if (!cliente) {
@@ -94,7 +97,17 @@ export default function ClienteDetalleView() {
       <section className="bg-card rounded-2xl border border-slate-200/80 p-6 shadow-xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold text-primary tracking-tight">{cliente.nombre}</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-extrabold text-primary tracking-tight">{cliente.nombre}</h1>
+              <button
+                type="button"
+                onClick={() => setModalEditarOpen(true)}
+                title="Editar cliente"
+                className="p-1 rounded-lg text-muted hover:text-primary hover:bg-slate-100 transition"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            </div>
             <div className="flex items-center gap-3 text-xs text-muted mt-1.5">
               <span className="px-2.5 py-0.5 rounded-md bg-slate-100 font-bold text-slate-700">
                 Tipo: {tipoDeuda}
@@ -179,6 +192,16 @@ export default function ClienteDetalleView() {
               const metodo = !esDeuda ? (m as any).metodo_pago : null;
               const temaTarjeta = tarjeta ? resolverTemaTarjeta(tarjeta.banco_id, tarjeta.nombre_banco) : null;
 
+              // Deuda asociada si este movimiento es un pago
+              const deudaAsociada = !esDeuda && (m as any).deuda_id
+                ? deudas.find((d) => d.id === (m as any).deuda_id)
+                : null;
+
+              // Si es deuda, calcular abonos específicos asignados
+              const abonosAsociados = esDeuda
+                ? pagos.filter((p) => p.deuda_id === m.id).reduce((acc, p) => acc + (p.monto || 0), 0)
+                : 0;
+
               return (
                 <div key={`${m.tipoMov}-${m.id}`} className="py-3.5 flex items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-3">
@@ -191,9 +214,17 @@ export default function ClienteDetalleView() {
                     </div>
 
                     <div>
-                      <p className="font-bold text-primary text-xs">
-                        {esDeuda ? (m as any).descripcion : `Abono recibido (${metodo})`}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-bold text-primary text-xs">
+                          {esDeuda ? (m as any).descripcion : `Abono recibido (${metodo})`}
+                        </p>
+                        {deudaAsociada && (
+                          <span className="bg-emerald-50 text-status-success font-bold px-2 py-0.5 rounded text-[10px] border border-emerald-200/60">
+                            Abono a: {deudaAsociada.descripcion}
+                          </span>
+                        )}
+                      </div>
+
                       <div className="flex flex-wrap items-center gap-2 text-muted text-[11px] mt-1">
                         <span className="font-medium">{m.fecha}</span>
                         {categoria && <span className="bg-slate-100 px-2 py-0.5 rounded text-[10px] font-semibold">{categoria}</span>}
@@ -204,7 +235,14 @@ export default function ClienteDetalleView() {
                             <BadgeRedPago red={tarjeta.red_pago} />
                           </span>
                         )}
-                        {!esDeuda && (m as any).descripcion && <span>• {(m as any).descripcion}</span>}
+                        {esDeuda && abonosAsociados > 0 && (
+                          <span className="text-status-success font-semibold">
+                            (Abonado: {formatearMoneda(abonosAsociados)})
+                          </span>
+                        )}
+                        {!esDeuda && (m as any).descripcion && !deudaAsociada && (
+                          <span>• {(m as any).descripcion}</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -231,6 +269,11 @@ export default function ClienteDetalleView() {
       {/* Modales */}
       <DeudaModal isOpen={modalDeudaOpen} onClose={() => setModalDeudaOpen(false)} clienteId={clienteId} />
       <PagoModal isOpen={modalPagoOpen} onClose={() => setModalPagoOpen(false)} clienteId={clienteId} saldoPendiente={resumen.saldoPendiente} />
+      <ClienteModal
+        isOpen={modalEditarOpen}
+        clienteParaEditar={cliente}
+        onClose={() => setModalEditarOpen(false)}
+      />
     </div>
   );
 }

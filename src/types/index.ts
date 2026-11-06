@@ -67,6 +67,7 @@ export interface Deuda {
 export interface Pago {
   id?: number;
   cliente_id: number;
+  deuda_id?: number;
   monto: number;
   metodo_pago: MetodoPago;
   fecha_pago: string;
