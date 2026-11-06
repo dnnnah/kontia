@@ -110,6 +110,9 @@ export default function PortalPublicoView() {
                 const categoria = esDeuda ? categorias.find((c) => c.id === (m as any).categoria_id)?.nombre : null;
                 const tarjeta = esDeuda ? tarjetas.find((t) => t.id === (m as any).tarjeta_id) : null;
                 const metodo = !esDeuda ? (m as any).metodo_pago : null;
+                const deudaAsociada = !esDeuda && (m as any).deuda_id
+                  ? deudas.find((d) => d.id === (m as any).deuda_id)
+                  : null;
 
                 return (
                   <div key={`${m.tipoMov}-${m.id}`} className="py-3.5 flex items-start justify-between gap-3 text-xs">
@@ -121,9 +124,17 @@ export default function PortalPublicoView() {
                       </div>
 
                       <div>
-                        <p className="font-bold text-primary">
-                          {esDeuda ? (m as any).descripcion : `Abono (${metodo})`}
-                        </p>
+                        <div className="flex items-center gap-2">
+                          <p className="font-bold text-primary">
+                            {esDeuda ? (m as any).descripcion : `Abono (${metodo})`}
+                          </p>
+                          {deudaAsociada && (
+                            <span className="bg-emerald-50 text-status-success font-bold px-1.5 py-0.5 rounded text-[10px] border border-emerald-200/60">
+                              Abono a: {deudaAsociada.descripcion}
+                            </span>
+                          )}
+                        </div>
+
                         <div className="flex flex-wrap items-center gap-2 text-muted text-[11px] mt-1">
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3 h-3" /> {m.fecha}
@@ -134,7 +145,7 @@ export default function PortalPublicoView() {
                               <CreditCard className="w-3 h-3" /> {tarjeta.alias_tarjeta}
                             </span>
                           )}
-                          {!esDeuda && (m as any).descripcion && <span>• {(m as any).descripcion}</span>}
+                          {!esDeuda && (m as any).descripcion && !deudaAsociada && <span>• {(m as any).descripcion}</span>}
                         </div>
                       </div>
                     </div>
