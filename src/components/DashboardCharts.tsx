@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Deuda, Pago, Cliente } from '../types';
 import { formatearMoneda } from '../utils/calculations';
 
@@ -18,12 +19,16 @@ const COLORES_DONUT = [
 ];
 
 export default function DashboardCharts({ clientes, deudas, pagos }: Props) {
-  // 1. Datos para la comparativa mensual (Últimos 6 meses)
+  const [periodo, setPeriodo] = useState<3 | 12>(3);
+
   const mesesNombres = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   const hoy = new Date();
-  const ultimosMeses: { label: string; mesIndex: number; anio: number; deudas: number; pagos: number }[] = [];
 
-  for (let i = 5; i >= 0; i--) {
+  // Calcular meses según el período (3 meses o 12 meses)
+  const mesesData: { label: string; mesIndex: number; anio: number; deudas: number; pagos: number }[] = [];
+  const cantidadMeses = periodo;
+
+  for (let i = cantidadMeses - 1; i >= 0; i--) {
     const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
     const mesIndex = d.getMonth();
     const anio = d.getFullYear();
@@ -43,10 +48,12 @@ export default function DashboardCharts({ clientes, deudas, pagos }: Props) {
       })
       .reduce((acc, curr) => acc + (curr.monto || 0), 0);
 
-    ultimosMeses.push({ label, mesIndex, anio, deudas: totalDeudasMes, pagos: totalPagosMes });
+    mesesData.push({ label, mesIndex, anio, deudas: totalDeudasMes, pagos: totalPagosMes });
   }
 
-  const maxMonto = Math.max(1, ...ultimosMeses.map((m) => Math.max(m.deudas, m.pagos)));
+  const maxMonto = Math.max(1, ...mesesData.map((m) => Math.max(m.deudas, m.pagos)));
+  const totalDeudaPeriodo = mesesData.reduce((acc, m) => acc + m.deudas, 0);
+  const totalPagosPeriodo = mesesData.reduce((acc, m) => acc + m.pagos, 0);
 
   // 2. Datos para la gráfica Donut por Tipo de Deuda
   const mapaTipos: Record<string, number> = {};
@@ -73,53 +80,77 @@ export default function DashboardCharts({ clientes, deudas, pagos }: Props) {
       };
     });
 
-  // Cálculo SVG Donut
   let acumulado = 0;
   const radio = 38;
   const circunferencia = 2 * Math.PI * radio;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      {/* Gráfica de Barras Mensual */}
+      {/* Gráfica de Barras Mensual (3 vs 12 meses) */}
       <div className="bg-card p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
         <div>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-bold text-primary uppercase tracking-wider">
-                Deuda Generada vs. Dinero Recuperado
+                Deuda Generada vs. Abonos Recibidos
               </h3>
-              <p className="text-[11px] text-muted mt-0.5">Comparativa mensual de los últimos 6 meses</p>
+              <p className="text-[11px] text-muted mt-0.5">
+                {periodo === 3 ? 'Vista trimestral (últimos 3 meses)' : 'Historial anual completo (12 meses)'}
+              </p>
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-medium">
-              <span className="flex items-center gap-1.5 text-status-danger">
-                <span className="w-2.5 h-2.5 rounded-sm bg-status-danger" /> Deuda
-              </span>
-              <span className="flex items-center gap-1.5 text-status-success">
-                <span className="w-2.5 h-2.5 rounded-sm bg-status-success" /> Recuperado
-              </span>
+
+            {/* Toggle de Periodo */}
+            <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200/60 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setPeriodo(3)}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition ${
+                  periodo === 3 ? 'bg-white text-primary shadow-2xs' : 'text-muted hover:text-primary'
+                }`}
+              >
+                3 Meses
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeriodo(12)}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition ${
+                  periodo === 12 ? 'bg-white text-primary shadow-2xs' : 'text-muted hover:text-primary'
+                }`}
+              >
+                12 Meses
+              </button>
             </div>
           </div>
 
-          <div className="mt-6 flex items-end justify-between gap-3 h-40 pt-4 border-b border-slate-100">
-            {ultimosMeses.map((m, idx) => {
-              const altoDeuda = Math.max(4, (m.deudas / maxMonto) * 100);
-              const altoPago = Math.max(4, (m.pagos / maxMonto) * 100);
+          <div className="flex items-center justify-between mt-4 text-[11px] font-medium bg-slate-50 p-2.5 rounded-xl border border-slate-200/50">
+            <span className="flex items-center gap-1.5 text-status-danger font-semibold">
+              <span className="w-2.5 h-2.5 rounded-sm bg-status-danger" /> Deuda: {formatearMoneda(totalDeudaPeriodo)}
+            </span>
+            <span className="flex items-center gap-1.5 text-status-success font-semibold">
+              <span className="w-2.5 h-2.5 rounded-sm bg-status-success" /> Abonos: {formatearMoneda(totalPagosPeriodo)}
+            </span>
+          </div>
+
+          <div className="mt-5 flex items-end justify-between gap-2 h-44 pt-4 border-b border-slate-100">
+            {mesesData.map((m, idx) => {
+              const altoDeuda = Math.max(m.deudas > 0 ? 6 : 0, (m.deudas / maxMonto) * 100);
+              const altoPago = Math.max(m.pagos > 0 ? 6 : 0, (m.pagos / maxMonto) * 100);
 
               return (
                 <div key={idx} className="flex-1 flex flex-col items-center h-full justify-end group">
                   <div className="w-full flex items-end justify-center gap-1 h-32">
                     <div
                       style={{ height: `${altoDeuda}%` }}
-                      title={`Deuda: ${formatearMoneda(m.deudas)}`}
+                      title={`Deuda en ${m.label}: ${formatearMoneda(m.deudas)}`}
                       className="w-1/2 max-w-[14px] bg-red-400 rounded-t-sm group-hover:bg-red-500 transition"
                     />
                     <div
                       style={{ height: `${altoPago}%` }}
-                      title={`Recuperado: ${formatearMoneda(m.pagos)}`}
+                      title={`Abono en ${m.label}: ${formatearMoneda(m.pagos)}`}
                       className="w-1/2 max-w-[14px] bg-emerald-500 rounded-t-sm group-hover:bg-emerald-600 transition"
                     />
                   </div>
-                  <span className="text-[10px] text-muted mt-2 font-medium">{m.label}</span>
+                  <span className="text-[10px] text-muted mt-2 font-medium truncate max-w-full">{m.label}</span>
                 </div>
               );
             })}
@@ -136,7 +167,7 @@ export default function DashboardCharts({ clientes, deudas, pagos }: Props) {
           <p className="text-[11px] text-muted mt-0.5">Porcentaje del saldo total por cobrar</p>
 
           {segmentosDonut.length === 0 ? (
-            <div className="h-40 flex items-center justify-center text-xs text-muted">
+            <div className="h-44 flex items-center justify-center text-xs text-muted">
               No hay saldos pendientes para graficar
             </div>
           ) : (
