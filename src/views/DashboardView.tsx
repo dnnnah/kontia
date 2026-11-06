@@ -11,17 +11,29 @@ import {
   Share2,
   Phone,
   Search,
+  CreditCard,
 } from 'lucide-react';
 import { db } from '../db';
-import { Cliente } from '../types';
+import { Cliente, TipoDeuda } from '../types';
 import {
   calcularSaldoCliente,
   calcularMetricasDashboard,
   formatearMoneda,
 } from '../utils/calculations';
+import { resolverTemaTarjeta } from '../utils/cardThemes';
 import ClienteModal from '../components/ClienteModal';
 import DeudaModal from '../components/DeudaModal';
 import PagoModal from '../components/PagoModal';
+
+const TIPOS_DEUDA_FILTRO: (TipoDeuda | 'todos')[] = [
+  'todos',
+  'Préstamo personal',
+  'Compra con tarjeta',
+  'Servicio compartido',
+  'Venta / Negocio',
+  'Familiar',
+  'Otro',
+];
 
 export default function DashboardView() {
   const clientes = useLiveQuery(() => db.clientes.toArray(), []) || [];
@@ -36,7 +48,7 @@ export default function DashboardView() {
 
   const [busqueda, setBusqueda] = useState('');
   const [soloPendientes, setSoloPendientes] = useState(false);
-  const [filtroTipo, setFiltroTipo] = useState<string>('todos');
+  const [filtroTipoDeuda, setFiltroTipoDeuda] = useState<string>('todos');
   const [copiadoId, setCopiadoId] = useState<number | null>(null);
 
   const metricas = calcularMetricasDashboard(clientes.length, deudas, pagos);
@@ -60,10 +72,11 @@ export default function DashboardView() {
     return { ...c, resumen };
   });
 
-  // Filtros combinados
+  // Filtros combinados por Tipo de Deuda y búsqueda
   const clientesFiltrados = clientesConResumen.filter((c) => {
+    const tipo = c.tipo_deuda || c.tipo_cliente || 'Otro';
     if (soloPendientes && c.resumen.estaSaldada) return false;
-    if (filtroTipo !== 'todos' && c.tipo_cliente !== filtroTipo) return false;
+    if (filtroTipoDeuda !== 'todos' && tipo !== filtroTipoDeuda) return false;
     if (busqueda.trim() && !c.nombre.toLowerCase().includes(busqueda.toLowerCase())) return false;
     return true;
   });
@@ -79,110 +92,133 @@ export default function DashboardView() {
 
   return (
     <div className="space-y-6">
-      {/* Alertas de Tarjetas */}
+      {/* Alertas visuales para Tarjetas Bancarias */}
       {tarjetasAlerta.length > 0 && (
-        <section className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-          <div className="flex items-center gap-2 text-status-warning font-semibold text-sm mb-2">
-            <AlertTriangle className="w-4 h-4" />
-            <span>Tarjetas próximas a corte o límite de pago</span>
+        <section className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/80 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center gap-2 text-amber-800 font-bold text-xs uppercase tracking-wider mb-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600" />
+            <span>Fechas de corte y límite de pago próximas</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {tarjetasAlerta.map((t) => (
-              <div key={t.id} className="bg-white/80 p-2.5 rounded-lg border border-amber-100 text-xs flex justify-between items-center">
-                <div>
-                  <p className="font-bold text-primary">{t.nombre_banco} - {t.alias_tarjeta}</p>
-                  <p className="text-muted">Corte: día {t.dia_corte} | Límite: día {t.dia_limite_pago}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {tarjetasAlerta.map((t) => {
+              const tema = resolverTemaTarjeta(t.banco_id, t.nombre_banco);
+              return (
+                <div
+                  key={t.id}
+                  className="bg-white p-3 rounded-xl border border-amber-100 shadow-2xs flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0 shadow-xs ${tema.bgGradient}`}>
+                      <CreditCard className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="font-bold text-primary text-xs leading-tight">{t.alias_tarjeta}</p>
+                      <p className="text-[10px] text-muted">{t.nombre_banco}</p>
+                    </div>
+                  </div>
+                  <div className="text-right text-[10px]">
+                    <span className="block font-semibold text-amber-700">Corte: día {t.dia_corte}</span>
+                    <span className="block font-bold text-status-danger">Pagar: día {t.dia_limite_pago}</span>
+                  </div>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Atención</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
 
-      {/* Métricas Generales */}
+      {/* Métricas Generales con Diseño Profesional */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
+        <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex items-center justify-between text-muted text-xs font-semibold">
             <span>Total Clientes</span>
-            <Users className="w-4 h-4 text-muted" />
+            <div className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center text-primary">
+              <Users className="w-4 h-4" />
+            </div>
           </div>
-          <p className="text-2xl font-bold text-primary mt-2">{metricas.totalClientes}</p>
-          <p className="text-xs text-muted mt-1">Registrados en cartera</p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-primary mt-3 tracking-tight">{metricas.totalClientes}</p>
+          <p className="text-[11px] text-muted mt-0.5">En cartera activa</p>
         </div>
 
-        <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
+        <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex items-center justify-between text-muted text-xs font-semibold">
             <span>Deuda Total</span>
-            <ArrowUpRight className="w-4 h-4 text-status-danger" />
+            <div className="w-7 h-7 rounded-lg bg-red-50 flex items-center justify-center text-status-danger">
+              <ArrowUpRight className="w-4 h-4" />
+            </div>
           </div>
-          <p className="text-2xl font-bold text-primary mt-2">{formatearMoneda(metricas.deudaTotalHistorica)}</p>
-          <p className="text-xs text-muted mt-1">Cargos históricos</p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-primary mt-3 tracking-tight">{formatearMoneda(metricas.deudaTotalHistorica)}</p>
+          <p className="text-[11px] text-muted mt-0.5">Cargos históricos</p>
         </div>
 
-        <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Total Pagado</span>
-            <ArrowDownLeft className="w-4 h-4 text-status-success" />
+        <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex items-center justify-between text-muted text-xs font-semibold">
+            <span>Total Recuperado</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center text-status-success">
+              <ArrowDownLeft className="w-4 h-4" />
+            </div>
           </div>
-          <p className="text-2xl font-bold text-status-success mt-2">{formatearMoneda(metricas.totalPagadoGeneral)}</p>
-          <p className="text-xs text-muted mt-1">Dinero recuperado</p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-status-success mt-3 tracking-tight">{formatearMoneda(metricas.totalPagadoGeneral)}</p>
+          <p className="text-[11px] text-muted mt-0.5">Abonos recibidos</p>
         </div>
 
-        <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="flex items-center justify-between text-muted text-xs font-medium">
-            <span>Adeudo Pendiente</span>
-            <Wallet className="w-4 h-4 text-status-warning" />
+        <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex items-center justify-between text-muted text-xs font-semibold">
+            <span>Saldo por Cobrar</span>
+            <div className="w-7 h-7 rounded-lg bg-amber-50 flex items-center justify-center text-status-warning">
+              <Wallet className="w-4 h-4" />
+            </div>
           </div>
-          <p className="text-2xl font-bold text-status-danger mt-2">{formatearMoneda(metricas.adeudoPendienteGeneral)}</p>
-          <p className="text-xs text-muted mt-1">Total por cobrar</p>
+          <p className="text-2xl sm:text-3xl font-extrabold text-status-danger mt-3 tracking-tight">{formatearMoneda(metricas.adeudoPendienteGeneral)}</p>
+          <p className="text-[11px] text-muted mt-0.5">Pendiente de pago</p>
         </div>
       </section>
 
-      {/* Barra de Filtros y Búsqueda */}
-      <section className="bg-card rounded-xl border border-border p-4 shadow-sm flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-        <div className="flex-1 flex flex-col sm:flex-row gap-2">
+      {/* Barra de Filtros y Búsqueda por Tipo de Deuda */}
+      <section className="bg-card rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+        <div className="flex-1 flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-2.5 text-muted" />
+            <Search className="w-4 h-4 absolute left-3.5 top-3 text-muted" />
             <input
               type="text"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
               placeholder="Buscar cliente por nombre..."
-              className="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary transition"
             />
           </div>
 
-          <select
-            value={filtroTipo}
-            onChange={(e) => setFiltroTipo(e.target.value)}
-            className="px-3 py-1.5 text-sm rounded-lg border border-border bg-white text-primary focus:outline-none focus:ring-2 focus:ring-primary"
-          >
-            <option value="todos">Todos los tipos</option>
-            <option value="Familia">Familia</option>
-            <option value="Amigos">Amigos</option>
-            <option value="Conocidos">Conocidos</option>
-            <option value="Tienda en línea">Tienda en línea</option>
-            <option value="Trabajo">Trabajo</option>
-            <option value="Otro">Otro</option>
-          </select>
+          <div className="flex items-center gap-1.5">
+            <label className="text-[11px] font-bold text-muted whitespace-nowrap">Tipo de deuda:</label>
+            <select
+              value={filtroTipoDeuda}
+              onChange={(e) => setFiltroTipoDeuda(e.target.value)}
+              className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-primary focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+            >
+              {TIPOS_DEUDA_FILTRO.map((t) => (
+                <option key={t} value={t}>
+                  {t === 'todos' ? 'Todos los tipos' : t}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-xs font-semibold text-primary cursor-pointer">
+          <label className="flex items-center gap-2 text-xs font-semibold text-primary cursor-pointer select-none">
             <input
               type="checkbox"
               checked={soloPendientes}
               onChange={(e) => setSoloPendientes(e.target.checked)}
-              className="rounded border-border text-primary focus:ring-primary"
+              className="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary"
             />
-            Solo con adeudo pendiente
+            Solo con saldo pendiente
           </label>
 
           <button
             type="button"
             onClick={() => setModalClienteOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-slate-800 transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-slate-800 transition shadow-xs"
           >
             <Plus className="w-4 h-4" />
             Nuevo Cliente
@@ -190,94 +226,111 @@ export default function DashboardView() {
         </div>
       </section>
 
-      {/* Lista de Clientes (Cards) */}
+      {/* Lista de Clientes (Cards Modernas) */}
       <section className="space-y-3">
-        <h2 className="text-sm font-bold text-primary">Cartera de Clientes ({clientesFiltrados.length})</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold text-primary tracking-tight">Cartera de Clientes ({clientesFiltrados.length})</h2>
+          {filtroTipoDeuda !== 'todos' && (
+            <span className="text-[11px] text-muted font-medium">Filtrado por: {filtroTipoDeuda}</span>
+          )}
+        </div>
 
         {clientesFiltrados.length === 0 ? (
-          <div className="bg-card rounded-xl border border-border p-8 text-center text-muted">
-            <p className="text-sm">No se encontraron clientes con los filtros seleccionados.</p>
+          <div className="bg-card rounded-2xl border border-slate-200/80 p-10 text-center text-muted shadow-xs">
+            <Users className="w-10 h-10 mx-auto text-muted mb-2 stroke-1" />
+            <p className="text-sm font-semibold text-primary">No se encontraron clientes</p>
+            <p className="text-xs text-muted mt-1">Prueba cambiando los filtros de tipo de deuda o registra uno nuevo.</p>
             <button
               onClick={() => setModalClienteOpen(true)}
-              className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary underline"
+              className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-primary bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition"
             >
               + Registrar un nuevo cliente
             </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {clientesFiltrados.map((c) => (
-              <div key={c.id} className="bg-card rounded-xl border border-border p-4 shadow-sm flex flex-col justify-between hover:border-slate-300 transition">
-                <div>
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="text-sm font-bold text-primary leading-tight">{c.nombre}</h3>
-                      <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-muted">
-                        {c.tipo_cliente}
+            {clientesFiltrados.map((c) => {
+              const tipoDeuda = c.tipo_deuda || c.tipo_cliente || 'Préstamo personal';
+              return (
+                <div
+                  key={c.id}
+                  className="bg-card rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col justify-between hover:border-slate-400/60 hover:shadow-sm transition"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-primary leading-tight">{c.nombre}</h3>
+                        <span className="inline-block mt-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700">
+                          {tipoDeuda}
+                        </span>
+                      </div>
+
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          c.resumen.estaSaldada
+                            ? 'bg-emerald-50 text-status-success border border-emerald-200/60'
+                            : 'bg-red-50 text-status-danger border border-red-200/60'
+                        }`}
+                      >
+                        {c.resumen.estaSaldada ? 'Saldada' : 'Pendiente'}
                       </span>
                     </div>
 
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      c.resumen.estaSaldada ? 'bg-emerald-50 text-status-success' : 'bg-red-50 text-status-danger'
-                    }`}>
-                      {c.resumen.estaSaldada ? 'Saldada' : 'Pendiente'}
-                    </span>
-                  </div>
+                    {c.telefono && (
+                      <div className="flex items-center gap-1.5 text-xs text-muted mt-2.5">
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>{c.telefono}</span>
+                      </div>
+                    )}
 
-                  {c.telefono && (
-                    <div className="flex items-center gap-1.5 text-xs text-muted mt-2">
-                      <Phone className="w-3.5 h-3.5" />
-                      <span>{c.telefono}</span>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-border text-center">
-                    <div>
-                      <span className="block text-[10px] text-muted">Deuda</span>
-                      <span className="text-xs font-bold text-primary">{formatearMoneda(c.resumen.totalDeuda)}</span>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] text-muted">Pagado</span>
-                      <span className="text-xs font-bold text-status-success">{formatearMoneda(c.resumen.totalPagado)}</span>
-                    </div>
-                    <div>
-                      <span className="block text-[10px] text-muted">Adeudo</span>
-                      <span className="text-xs font-bold text-status-danger">{formatearMoneda(c.resumen.saldoPendiente)}</span>
+                    <div className="grid grid-cols-3 gap-2 mt-4 pt-3.5 border-t border-slate-100 text-center">
+                      <div>
+                        <span className="block text-[10px] text-muted font-medium">Deuda</span>
+                        <span className="text-xs font-bold text-primary">{formatearMoneda(c.resumen.totalDeuda)}</span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-muted font-medium">Pagado</span>
+                        <span className="text-xs font-bold text-status-success">{formatearMoneda(c.resumen.totalPagado)}</span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] text-muted font-medium">Adeudo</span>
+                        <span className="text-xs font-bold text-status-danger">{formatearMoneda(c.resumen.saldoPendiente)}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="mt-4 pt-3 border-t border-border flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleCopiarLink(c)}
-                    className="inline-flex items-center gap-1 text-xs text-muted hover:text-primary transition"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>{copiadoId === c.id ? '¡Copiado!' : 'Compartir'}</span>
-                  </button>
-
-                  <div className="flex items-center gap-1.5">
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setClienteSeleccionadoId(c.id || null);
-                        setModalPagoOpen(true);
-                      }}
-                      className="px-2.5 py-1 text-xs font-medium rounded border border-border hover:bg-slate-50 transition"
+                      onClick={() => handleCopiarLink(c)}
+                      className="inline-flex items-center gap-1 text-xs text-muted hover:text-primary transition font-medium"
                     >
-                      Abonar
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>{copiadoId === c.id ? '¡Copiado!' : 'Compartir'}</span>
                     </button>
-                    <Link
-                      to={`/clientes/${c.id}`}
-                      className="px-2.5 py-1 text-xs font-semibold rounded bg-primary text-white hover:bg-slate-800 transition"
-                    >
-                      Detalle
-                    </Link>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClienteSeleccionadoId(c.id || null);
+                          setModalPagoOpen(true);
+                        }}
+                        className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 transition"
+                      >
+                        Abonar
+                      </button>
+                      <Link
+                        to={`/clientes/${c.id}`}
+                        className="px-3 py-1 text-xs font-semibold rounded-lg bg-primary text-white hover:bg-slate-800 transition"
+                      >
+                        Detalle
+                      </Link>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
