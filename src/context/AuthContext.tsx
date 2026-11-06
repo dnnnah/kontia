@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { db, inicializarCategoriasPorDefecto } from '../db';
+import { db, inicializarCategoriasPorDefecto, limpiarDatosLocalesSesion } from '../db';
 import { Usuario } from '../types';
 import { hidratarDatosDesdeNube } from '../services/syncService';
 
@@ -82,6 +82,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             id: Number(usuario.id),
           };
 
+          // Limpiar datos de cuentas previas en este dispositivo para asegurar aislamiento total
+          await limpiarDatosLocalesSesion();
+
           // Guardar usuario en IndexedDB local
           await db.usuarios.put(usuarioNormalizado);
 
@@ -163,6 +166,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             fecha_creacion: resultado.usuario.fecha_creacion,
           };
 
+          // Limpiar datos de cuentas previas en este dispositivo para empezar con cuenta totalmente limpia
+          await limpiarDatosLocalesSesion();
+
           await db.usuarios.put(usuarioServidor);
           await inicializarCategoriasPorDefecto(usuarioServidor.id);
 
@@ -189,6 +195,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (yaExisteCorreo) {
       return { success: false, error: 'El correo electrónico ya está registrado.' };
     }
+
+    // Limpiar datos de cuentas previas en este dispositivo
+    await limpiarDatosLocalesSesion();
 
     const nuevoUsuario: Usuario = {
       nombre,
@@ -270,7 +279,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   };
 
-  const cerrarSesion = () => {
+  const cerrarSesion = async () => {
+    await limpiarDatosLocalesSesion();
     setUsuarioActual(null);
     localStorage.removeItem(SESSION_STORAGE_KEY);
   };

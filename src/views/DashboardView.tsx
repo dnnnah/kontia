@@ -45,8 +45,13 @@ export default function DashboardView() {
   const todosClientes = useLiveQuery(() => db.clientes.toArray(), []) || [];
   const clientes = todosClientes.filter((c) => c.usuario_id === usuarioActual?.id || !c.usuario_id);
 
-  const deudas = useLiveQuery(() => db.deudas.toArray(), []) || [];
-  const pagos = useLiveQuery(() => db.pagos.toArray(), []) || [];
+  const clienteIdsSet = new Set(clientes.map((c) => c.id).filter(Boolean));
+
+  const todasDeudas = useLiveQuery(() => db.deudas.toArray(), []) || [];
+  const deudas = todasDeudas.filter((d) => clienteIdsSet.has(d.cliente_id));
+
+  const todosPagos = useLiveQuery(() => db.pagos.toArray(), []) || [];
+  const pagos = todosPagos.filter((p) => clienteIdsSet.has(p.cliente_id));
 
   const todasTarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
   const tarjetas = todasTarjetas.filter((t) => t.usuario_id === usuarioActual?.id || !t.usuario_id);

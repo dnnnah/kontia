@@ -24,7 +24,7 @@ export async function sincronizarConNube(): Promise<SyncResult> {
     const activeUserIdStr = localStorage.getItem(SESSION_STORAGE_KEY);
     const activeUserId = activeUserIdStr ? Number(activeUserIdStr) : undefined;
 
-    const [todosClientes, todasTarjetas, todasCategorias, deudas, pagos, usuario] = await Promise.all([
+    const [todosClientes, todasTarjetas, todasCategorias, todasDeudas, todosPagos, usuario] = await Promise.all([
       db.clientes.toArray(),
       db.tarjetas.toArray(),
       db.categorias_deuda.toArray(),
@@ -41,6 +41,9 @@ export async function sincronizarConNube(): Promise<SyncResult> {
     }
 
     const clientes = todosClientes.filter((c) => !c.usuario_id || c.usuario_id === usuario.id);
+    const clienteIdsSet = new Set(clientes.map((c) => c.id).filter(Boolean));
+    const deudas = todasDeudas.filter((d) => clienteIdsSet.has(d.cliente_id));
+    const pagos = todosPagos.filter((p) => clienteIdsSet.has(p.cliente_id));
     const tarjetas = todasTarjetas.filter((t) => !t.usuario_id || t.usuario_id === usuario.id);
     const categorias = todasCategorias.filter((cat) => !cat.usuario_id || cat.usuario_id === usuario.id);
 
