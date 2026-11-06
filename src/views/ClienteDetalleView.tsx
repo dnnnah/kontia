@@ -10,10 +10,12 @@ import {
   Receipt,
   CreditCard,
   Banknote,
+  MessageCircle,
 } from 'lucide-react';
 import { db } from '../db';
 import { calcularSaldoCliente, formatearMoneda } from '../utils/calculations';
 import { resolverTemaTarjeta } from '../utils/cardThemes';
+import { generarEnlaceWhatsApp } from '../utils/whatsapp';
 import { BadgeRedPago } from '../components/VisualCreditCard';
 import DeudaModal from '../components/DeudaModal';
 import PagoModal from '../components/PagoModal';
@@ -45,10 +47,11 @@ export default function ClienteDetalleView() {
 
   const resumen = calcularSaldoCliente(deudas, pagos);
   const tipoDeuda = cliente.tipo_deuda || cliente.tipo_cliente || 'Préstamo personal';
+  const urlPortal = `${window.location.origin}/portal/${cliente.token_compartir}`;
+  const enlaceWhatsApp = generarEnlaceWhatsApp(cliente, resumen.saldoPendiente, urlPortal);
 
   function handleCopiarLink() {
-    const url = `${window.location.origin}/portal/${cliente?.token_compartir}`;
-    navigator.clipboard.writeText(url);
+    navigator.clipboard.writeText(urlPortal);
     setCopiado(true);
     setTimeout(() => setCopiado(false), 2500);
   }
@@ -104,14 +107,26 @@ export default function ClienteDetalleView() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleCopiarLink}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-primary hover:bg-slate-50 transition shadow-2xs"
-          >
-            <Share2 className="w-4 h-4 text-primary" />
-            <span>{copiado ? '¡Enlace Copiado!' : 'Copiar Enlace Público'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopiarLink}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-primary hover:bg-slate-50 transition shadow-2xs"
+            >
+              <Share2 className="w-4 h-4 text-primary" />
+              <span>{copiado ? '¡Enlace Copiado!' : 'Copiar Enlace'}</span>
+            </button>
+
+            <a
+              href={enlaceWhatsApp}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition shadow-xs"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>WhatsApp</span>
+            </a>
+          </div>
         </div>
 
         {/* Resumen Financiero */}

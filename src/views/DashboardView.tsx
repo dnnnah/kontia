@@ -12,6 +12,7 @@ import {
   Phone,
   Search,
   CreditCard,
+  MessageCircle,
 } from 'lucide-react';
 import { db } from '../db';
 import { Cliente, TipoDeuda } from '../types';
@@ -21,9 +22,12 @@ import {
   formatearMoneda,
 } from '../utils/calculations';
 import { resolverTemaTarjeta } from '../utils/cardThemes';
+import { generarEnlaceWhatsApp } from '../utils/whatsapp';
+import { calcularCicloTarjeta } from '../utils/cardBilling';
 import ClienteModal from '../components/ClienteModal';
 import DeudaModal from '../components/DeudaModal';
 import PagoModal from '../components/PagoModal';
+import DashboardCharts from '../components/DashboardCharts';
 
 const TIPOS_DEUDA_FILTRO: (TipoDeuda | 'todos')[] = [
   'todos',
@@ -33,6 +37,13 @@ const TIPOS_DEUDA_FILTRO: (TipoDeuda | 'todos')[] = [
   'Venta / Negocio',
   'Familiar',
   'Otro',
+];
+
+const RANGOS_MONTO = [
+  { label: 'Cualquier monto', value: 'todos' },
+  { label: '$1 - $1,000', value: '1-1000' },
+  { label: '$1,001 - $5,000', value: '1001-5000' },
+  { label: 'Más de $5,000', value: '5001+' },
 ];
 
 export default function DashboardView() {
@@ -49,20 +60,19 @@ export default function DashboardView() {
   const [busqueda, setBusqueda] = useState('');
   const [soloPendientes, setSoloPendientes] = useState(false);
   const [filtroTipoDeuda, setFiltroTipoDeuda] = useState<string>('todos');
+  const [filtroMonto, setFiltroMonto] = useState<string>('todos');
   const [copiadoId, setCopiadoId] = useState<number | null>(null);
 
   const metricas = calcularMetricasDashboard(clientes.length, deudas, pagos);
 
-  // Tarjetas con corte o pago próximo (Fase 2 Plus)
-  const hoyDia = new Date().getDate();
-  const tarjetasAlerta = tarjetas.filter((t) => {
-    if (t.tipo_tarjeta !== 'credito') return false;
-    const corte = t.dia_corte || 0;
-    const limite = t.dia_limite_pago || 0;
-    const diasAlCorte = corte >= hoyDia ? corte - hoyDia : 30 - (hoyDia - corte);
-    const diasAlLimite = limite >= hoyDia ? limite - hoyDia : 30 - (hoyDia - limite);
-    return diasAlCorte <= 4 || diasAlLimite <= 4;
-  });
+  // Tarjetas con corte o límite de pago próximo calculado con precisión según el mes
+  const tarjetasAlerta = tarjetas
+    .filter((t) => t.tipo_tarjeta === 'credito' && t.dia_corte)
+    .map((t) => {
+      const ciclo = calcularCicloTarjeta(t.dia_corte!, t.dia_limite_pago);
+      return { tarjeta: t, ciclo };
+    })
+    .filter(({ ciclo }) => ciclo.alertaCorte || ciclo.alertaPago);
 
   // Resúmenes por cliente
   const clientesConResumen = clientes.map((c) => {
@@ -72,11 +82,18 @@ export default function DashboardView() {
     return { ...c, resumen };
   });
 
-  // Filtros combinados por Tipo de Deuda y búsqueda
+  // Filtros combinados por Tipo de Deuda, Rango de montos y búsqueda
   const clientesFiltrados = clientesConResumen.filter((c) => {
     const tipo = c.tipo_deuda || c.tipo_cliente || 'Otro';
+    const saldo = c.resumen.saldoPendiente;
+
     if (soloPendientes && c.resumen.estaSaldada) return false;
     if (filtroTipoDeuda !== 'todos' && tipo !== filtroTipoDeuda) return false;
+
+    if (filtroMonto === '1-1000' && (saldo <= 0 || saldo > 1000)) return false;
+    if (filtroMonto === '1001-5000' && (saldo <= 1000 || saldo > 5000)) return false;
+    if (filtroMonto === '5001+' && saldo <= 5000) return false;
+
     if (busqueda.trim() && !c.nombre.toLowerCase().includes(busqueda.toLowerCase())) return false;
     return true;
   });
@@ -100,7 +117,7 @@ export default function DashboardView() {
             <span>Fechas de corte y límite de pago próximas</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {tarjetasAlerta.map((t) => {
+            {tarjetasAlerta.map(({ tarjeta: t, ciclo }) => {
               const tema = resolverTemaTarjeta(t.banco_id, t.nombre_banco);
               return (
                 <div
@@ -117,8 +134,8 @@ export default function DashboardView() {
                     </div>
                   </div>
                   <div className="text-right text-[10px]">
-                    <span className="block font-semibold text-amber-700">Corte: día {t.dia_corte}</span>
-                    <span className="block font-bold text-status-danger">Pagar: día {t.dia_limite_pago}</span>
+                    <span className="block font-semibold text-amber-700">Corte: {ciclo.textoCorte}</span>
+                    <span className="block font-bold text-status-danger">Pagar: {ciclo.textoPago}</span>
                   </div>
                 </div>
               );
@@ -174,7 +191,10 @@ export default function DashboardView() {
         </div>
       </section>
 
-      {/* Barra de Filtros y Búsqueda por Tipo de Deuda */}
+      {/* Gráficas Financieras del Dashboard */}
+      <DashboardCharts clientes={clientes} deudas={deudas} pagos={pagos} />
+
+      {/* Barra de Filtros y Búsqueda por Tipo de Deuda y Montos */}
       <section className="bg-card rounded-2xl border border-slate-200/80 p-4 shadow-xs flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
         <div className="flex-1 flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
@@ -189,15 +209,30 @@ export default function DashboardView() {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <label className="text-[11px] font-bold text-muted whitespace-nowrap">Tipo de deuda:</label>
+            <label className="text-[11px] font-bold text-muted whitespace-nowrap">Tipo:</label>
             <select
               value={filtroTipoDeuda}
               onChange={(e) => setFiltroTipoDeuda(e.target.value)}
-              className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-primary focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+              className="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white text-primary focus:outline-none focus:ring-2 focus:ring-primary font-medium"
             >
               {TIPOS_DEUDA_FILTRO.map((t) => (
                 <option key={t} value={t}>
                   {t === 'todos' ? 'Todos los tipos' : t}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <label className="text-[11px] font-bold text-muted whitespace-nowrap">Monto:</label>
+            <select
+              value={filtroMonto}
+              onChange={(e) => setFiltroMonto(e.target.value)}
+              className="px-2.5 py-2 text-xs rounded-xl border border-slate-200 bg-white text-primary focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+            >
+              {RANGOS_MONTO.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
                 </option>
               ))}
             </select>
@@ -218,7 +253,7 @@ export default function DashboardView() {
           <button
             type="button"
             onClick={() => setModalClienteOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-slate-800 transition shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-slate-800 transition shadow-xs shrink-0"
           >
             <Plus className="w-4 h-4" />
             Nuevo Cliente
@@ -239,7 +274,7 @@ export default function DashboardView() {
           <div className="bg-card rounded-2xl border border-slate-200/80 p-10 text-center text-muted shadow-xs">
             <Users className="w-10 h-10 mx-auto text-muted mb-2 stroke-1" />
             <p className="text-sm font-semibold text-primary">No se encontraron clientes</p>
-            <p className="text-xs text-muted mt-1">Prueba cambiando los filtros de tipo de deuda o registra uno nuevo.</p>
+            <p className="text-xs text-muted mt-1">Prueba cambiando los filtros de tipo de deuda o monto, o registra uno nuevo.</p>
             <button
               onClick={() => setModalClienteOpen(true)}
               className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-primary bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition"
@@ -251,6 +286,9 @@ export default function DashboardView() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {clientesFiltrados.map((c) => {
               const tipoDeuda = c.tipo_deuda || c.tipo_cliente || 'Préstamo personal';
+              const portalUrl = `${window.location.origin}/portal/${c.token_compartir}`;
+              const whatsappUrl = generarEnlaceWhatsApp(c, c.resumen.saldoPendiente, portalUrl);
+
               return (
                 <div
                   key={c.id}
@@ -300,14 +338,28 @@ export default function DashboardView() {
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleCopiarLink(c)}
-                      className="inline-flex items-center gap-1 text-xs text-muted hover:text-primary transition font-medium"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                      <span>{copiadoId === c.id ? '¡Copiado!' : 'Compartir'}</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopiarLink(c)}
+                        className="inline-flex items-center gap-1 text-xs text-muted hover:text-primary transition font-medium"
+                        title="Copiar enlace del portal"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>{copiadoId === c.id ? '¡Copiado!' : 'Enlace'}</span>
+                      </button>
+
+                      <a
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-emerald-600 hover:text-emerald-700 transition font-medium"
+                        title="Enviar por WhatsApp"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </a>
+                    </div>
 
                     <div className="flex items-center gap-1.5">
                       <button
