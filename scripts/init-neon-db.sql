@@ -1,0 +1,85 @@
+-- ==============================================================================
+-- kontia • Script de Inicialización de Base de Datos para Neon PostgreSQL
+-- ==============================================================================
+
+-- 1. Tabla de Usuarios (Administrador de la PWA)
+CREATE TABLE IF NOT EXISTS usuarios (
+    id SERIAL PRIMARY KEY,
+    nombre VARCHAR(100) NOT NULL,
+    contrasena_hash VARCHAR(255) NOT NULL,
+    fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 2. Tabla de Tarjetas de Crédito / Débito Bancarias
+CREATE TABLE IF NOT EXISTS tarjetas (
+    id SERIAL PRIMARY KEY,
+    usuario_id INT REFERENCES usuarios(id) ON DELETE CASCADE,
+    nombre_banco VARCHAR(100) NOT NULL,
+    tipo_tarjeta VARCHAR(20) DEFAULT 'credito' CHECK (tipo_tarjeta IN ('debito', 'credito')),
+    alias_tarjeta VARCHAR(100) NOT NULL,
+    tipo_servicio VARCHAR(100),
+    dia_corte INT CHECK (dia_corte BETWEEN 1 AND 31),
+    dia_limite_pago INT CHECK (dia_limite_pago BETWEEN 1 AND 31),
+    color_personalizado VARCHAR(100),
+    fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 3. Tabla de Clientes / Deudores
+CREATE TABLE IF NOT EXISTS clientes (
+    id SERIAL PRIMARY KEY,
+    usuario_id INT REFERENCES usuarios(id) ON DELETE CASCADE,
+    nombre VARCHAR(150) NOT NULL,
+    telefono VARCHAR(30),
+    tipo_cliente VARCHAR(50) DEFAULT 'amigo' CHECK (tipo_cliente IN ('amigo', 'familiar', 'negocio', 'otro')),
+    token_compartir VARCHAR(64) UNIQUE NOT NULL,
+    fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 4. Categorías de Deuda
+CREATE TABLE IF NOT EXISTS categorias_deuda (
+    id SERIAL PRIMARY KEY,
+    usuario_id INT REFERENCES usuarios(id) ON DELETE CASCADE,
+    nombre VARCHAR(100) NOT NULL
+);
+
+-- 5. Tabla de Deudas / Cargos Asignados a Clientes
+CREATE TABLE IF NOT EXISTS deudas (
+    id SERIAL PRIMARY KEY,
+    cliente_id INT NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    categoria_id INT REFERENCES categorias_deuda(id) ON DELETE SET NULL,
+    tarjeta_id INT REFERENCES tarjetas(id) ON DELETE SET NULL,
+    monto_total DECIMAL(12, 2) NOT NULL,
+    descripcion TEXT,
+    fecha_registro DATE DEFAULT CURRENT_DATE,
+    fecha_limite_pago DATE,
+    fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 6. Tabla de Pagos / Abonos Recibidos
+CREATE TABLE IF NOT EXISTS pagos (
+    id SERIAL PRIMARY KEY,
+    cliente_id INT NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    deuda_id INT REFERENCES deudas(id) ON DELETE SET NULL,
+    monto DECIMAL(12, 2) NOT NULL,
+    metodo_pago VARCHAR(20) NOT NULL CHECK (metodo_pago IN ('efectivo', 'transferencia')),
+    fecha_pago DATE DEFAULT CURRENT_DATE,
+    descripcion TEXT,
+    fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Índices de Rendimiento para Consultas Rápidas
+CREATE INDEX IF NOT EXISTS idx_clientes_token ON clientes(token_compartir);
+CREATE INDEX IF NOT EXISTS idx_deudas_cliente ON deudas(cliente_id);
+CREATE INDEX IF NOT EXISTS idx_pagos_cliente ON pagos(cliente_id);
+CREATE INDEX IF NOT EXISTS idx_deudas_tarjeta ON deudas(tarjeta_id);
+CREATE INDEX IF NOT EXISTS idx_pagos_deuda ON pagos(deuda_id);
+
+-- Categorías iniciales por defecto
+INSERT INTO categorias_deuda (nombre)
+VALUES 
+    ('Préstamo de dinero'),
+    ('Compra con tarjeta'),
+    ('Pago de servicio'),
+    ('Venta / Producto'),
+    ('Otro')
+ON CONFLICT DO NOTHING;

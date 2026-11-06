@@ -147,6 +147,19 @@ function Layout({ children }: { children: React.ReactNode }) {
 export default function App() {
   useEffect(() => {
     inicializarCategoriasPorDefecto();
+
+    // Sincronización inicial y al recuperar conexión a internet
+    const sync = () => {
+      import('./services/syncService').then(({ sincronizarConNube }) => {
+        sincronizarConNube().catch(() => {});
+      });
+    };
+
+    // Intentar sincronización inicial
+    sync();
+
+    window.addEventListener('online', sync);
+    return () => window.removeEventListener('online', sync);
   }, []);
 
   return (

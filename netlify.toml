@@ -1,7 +1,16 @@
 [build]
   command = "npm run build"
   publish = "dist"
+  functions = "netlify/functions"
 
+# Redirigir peticiones de API a Netlify Serverless Functions con prioridad forzada
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true
+
+# Redirigir todas las demas rutas al SPA index.html
 [[redirects]]
   from = "/*"
   to = "/index.html"
