@@ -2,22 +2,51 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no"
+    />
     <title>kontia • Control Financiero</title>
-    <meta name="description" content="kontia - Control inteligente de cobros, deudas y tarjetas bancarias" />
+    <meta
+      name="description"
+      content="kontia - Control inteligente de cobros, deudas y tarjetas bancarias offline-first"
+    />
+
+    <!-- Colores de tema PWA -->
     <meta name="theme-color" content="#0F172A" />
+    <meta name="color-scheme" content="light dark" />
+
+    <!-- Metaetiquetas para PWA en Apple iOS / iPadOS -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="kontia" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="kontia" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="msapplication-TileColor" content="#0F172A" />
+
+    <!-- Iconos para Pantalla de Inicio en iOS (Apple Touch Icon) -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152x152.png" />
+    <link rel="apple-touch-icon" sizes="120x120" href="/apple-touch-icon-120x120.png" />
+
+    <!-- Favicons estándar y vectoriales -->
+    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="mask-icon" href="/logo.svg" color="#0F172A" />
+
+    <!-- Preconexión a Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
   </head>
-  <body class="bg-background text-primary min-h-screen antialiased selection:bg-primary selection:text-white">
+  <body class="bg-background text-primary min-h-screen antialiased selection:bg-primary selection:text-white safe-top safe-bottom">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -56,9 +56,11 @@ export default function PortalPublicoView() {
         <header className="bg-card rounded-2xl border border-border p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="w-7 h-7 rounded-lg bg-primary text-white font-extrabold flex items-center justify-center text-xs">
-                K
-              </span>
+              <img
+                src="/logo.svg"
+                alt="kontia"
+                className="w-7 h-7 rounded-lg object-cover shadow-2xs border border-slate-200/60"
+              />
               <span className="text-xs font-extrabold text-primary lowercase tracking-tight">
                 kontia
               </span>

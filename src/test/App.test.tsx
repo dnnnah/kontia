@@ -7,7 +7,9 @@ describe('kontia PWA App', () => {
     render(<App />);
     expect(screen.getByText('kontia')).toBeInTheDocument();
     expect(screen.getByText('Control de Cobros & Tarjetas')).toBeInTheDocument();
-    expect(screen.queryByText(/Offline Ready/i)).not.toBeInTheDocument();
+    const logos = screen.getAllByAltText('kontia');
+    expect(logos.length).toBeGreaterThan(0);
+    expect(logos[0]).toHaveAttribute('src', '/logo.svg');
   });
 
   it('muestra las tarjetas de métricas financieras clave', () => {

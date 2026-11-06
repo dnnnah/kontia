@@ -8,6 +8,7 @@ import ClienteDetalleView from './views/ClienteDetalleView';
 import PortalPublicoView from './views/PortalPublicoView';
 import TarjetasView from './views/TarjetasView';
 import UsuarioModal from './components/UsuarioModal';
+import PWAInstallPrompt from './components/PWAInstallPrompt';
 
 function Navbar() {
   const location = useLocation();
@@ -28,9 +29,11 @@ function Navbar() {
       <header className="bg-card/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 px-4 pt-5 pb-3.5 sm:px-8 sm:pt-6 sm:pb-4 safe-top shadow-2xs">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-slate-900 to-slate-800 text-white font-extrabold flex items-center justify-center text-sm shadow-xs group-hover:scale-105 transition">
-              K
-            </div>
+            <img
+              src="/logo.svg"
+              alt="kontia"
+              className="w-9 h-9 rounded-xl shadow-xs group-hover:scale-105 transition object-cover border border-slate-200/60"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-extrabold text-primary tracking-tight leading-none lowercase">
@@ -136,6 +139,7 @@ function Layout({ children }: { children: React.ReactNode }) {
       <main className={`max-w-6xl mx-auto w-full px-4 sm:px-8 pt-6 sm:pt-8 flex-1 ${!esPortal ? 'pb-28 sm:pb-12' : 'pb-8'}`}>
         {children}
       </main>
+      <PWAInstallPrompt />
     </div>
   );
 }
