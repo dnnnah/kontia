@@ -1,30 +1,81 @@
-import { useState } from 'react';
-import { X, CheckCircle2 } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { X, CheckCircle2, CreditCard } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { MetodoPago } from '../types';
+import { useAuth } from '../context/AuthContext';
 import { formatearMoneda } from '../utils/calculations';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  clienteId: number;
+  clienteId?: number;
   saldoPendiente?: number;
   onSuccess?: () => void;
 }
 
-export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente = 0, onSuccess }: Props) {
+export default function PagoModal({
+  isOpen,
+  onClose,
+  clienteId: clienteIdProp,
+  saldoPendiente: saldoPendienteProp,
+  onSuccess,
+}: Props) {
+  const { usuarioActual } = useAuth();
+
+  const todosClientes = useLiveQuery(() => db.clientes.toArray(), []) || [];
+  const clientes = todosClientes.filter((c) => c.usuario_id === usuarioActual?.id || !c.usuario_id);
+
+  const todasTarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
+  const tarjetas = todasTarjetas.filter((t) => t.usuario_id === usuarioActual?.id || !t.usuario_id);
+
+  const [clienteId, setClienteId] = useState<string>(clienteIdProp ? String(clienteIdProp) : '');
+  const idClienteActivo = clienteId ? Number(clienteId) : clienteIdProp;
+
   const deudas = useLiveQuery(
-    () => (clienteId ? db.deudas.where('cliente_id').equals(clienteId).toArray() : []),
-    [clienteId]
+    () => (idClienteActivo ? db.deudas.where('cliente_id').equals(idClienteActivo).toArray() : []),
+    [idClienteActivo]
+  ) || [];
+
+  const pagosCliente = useLiveQuery(
+    () => (idClienteActivo ? db.pagos.where('cliente_id').equals(idClienteActivo).toArray() : []),
+    [idClienteActivo]
   ) || [];
 
   const [monto, setMonto] = useState('');
   const [metodoPago, setMetodoPago] = useState<MetodoPago>('transferencia');
   const [deudaId, setDeudaId] = useState<string>('');
+  const [tarjetaId, setTarjetaId] = useState<string>('');
   const [fechaPago, setFechaPago] = useState(new Date().toISOString().split('T')[0]);
   const [descripcion, setDescripcion] = useState('');
   const [cargando, setCargando] = useState(false);
+
+  useEffect(() => {
+    if (clienteIdProp) {
+      setClienteId(String(clienteIdProp));
+    } else if (clientes.length > 0 && !clienteId) {
+      setClienteId(String(clientes[0].id));
+    }
+  }, [clienteIdProp, clientes, isOpen]);
+
+  // Detectar si la deuda seleccionada ya tenía una tarjeta registrada
+  const deudaSeleccionadaObj = deudas.find((d) => d.id === Number(deudaId));
+  const tarjetaVinculada = deudaSeleccionadaObj?.tarjeta_id
+    ? tarjetas.find((t) => t.id === deudaSeleccionadaObj.tarjeta_id)
+    : null;
+
+  // Reflejar automáticamente la tarjeta de la deuda
+  useEffect(() => {
+    if (tarjetaVinculada && tarjetaVinculada.id) {
+      setTarjetaId(String(tarjetaVinculada.id));
+    }
+  }, [deudaId, tarjetaVinculada]);
+
+  // Calcular saldo pendiente dinámicamente si no viene en props
+  const totalDeudaCalculada = deudas.reduce((acc, d) => acc + (d.monto_total || 0), 0);
+  const totalPagadoCalculado = pagosCliente.reduce((acc, p) => acc + (p.monto || 0), 0);
+  const saldoPendienteCalculado = Math.max(0, totalDeudaCalculada - totalPagadoCalculado);
+  const saldoMostrar = saldoPendienteProp !== undefined ? saldoPendienteProp : saldoPendienteCalculado;
 
   if (!isOpen) return null;
 
@@ -34,19 +85,27 @@ export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente =
       const deudaObj = deudas.find((d) => d.id === Number(idSeleccionada));
       if (deudaObj) {
         setDescripcion(`Abono a: ${deudaObj.descripcion}`);
+        if (deudaObj.tarjeta_id) {
+          setTarjetaId(String(deudaObj.tarjeta_id));
+        }
       }
     }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!idClienteActivo) {
+      alert('Por favor selecciona un cliente.');
+      return;
+    }
+
     const montoNum = parseFloat(monto);
     if (isNaN(montoNum) || montoNum <= 0) return;
 
     setCargando(true);
     try {
       await db.pagos.add({
-        cliente_id: clienteId,
+        cliente_id: idClienteActivo,
         deuda_id: deudaId ? Number(deudaId) : undefined,
         monto: montoNum,
         metodo_pago: metodoPago,
@@ -54,11 +113,14 @@ export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente =
         descripcion: descripcion.trim() || undefined,
         fecha_creacion: new Date().toISOString(),
       });
+
       setMonto('');
       setDeudaId('');
+      setTarjetaId('');
       setDescripcion('');
       onClose();
       if (onSuccess) onSuccess();
+
       import('../services/syncService').then(({ sincronizarConNube }) => {
         sincronizarConNube().catch(() => {});
       });
@@ -84,18 +146,39 @@ export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente =
           </div>
           <div>
             <h3 className="text-base font-bold text-primary">Registrar Abono / Pago</h3>
-            <p className="text-xs text-muted">Abona al saldo pendiente o a una deuda específica</p>
+            <p className="text-xs text-muted">Abona al saldo pendiente o a una deuda vinculada</p>
           </div>
         </div>
 
-        {saldoPendiente > 0 && (
-          <div className="mb-4 p-3 bg-slate-50 border border-slate-200/60 rounded-xl flex items-center justify-between text-xs">
+        {/* Mostrar saldo actual si hay cliente seleccionado */}
+        {saldoMostrar > 0 && (
+          <div className="mb-4 p-3 bg-slate-50 border border-slate-200/80 rounded-xl flex items-center justify-between text-xs">
             <span className="text-muted font-medium">Saldo actual por cobrar:</span>
-            <span className="font-bold text-status-danger text-sm">{formatearMoneda(saldoPendiente)}</span>
+            <span className="font-bold text-status-danger text-sm">{formatearMoneda(saldoMostrar)}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          {/* Selector de Cliente si no viene predeterminado */}
+          {!clienteIdProp ? (
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">Cliente *</label>
+              <select
+                required
+                value={clienteId}
+                onChange={(e) => setClienteId(e.target.value)}
+                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                <option value="">Selecciona un cliente</option>
+                {clientes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre} {c.telefono ? `(${c.telefono})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
           <div>
             <label className="block text-xs font-semibold text-primary mb-1">Monto a Abonar ($) *</label>
             <input
@@ -116,7 +199,7 @@ export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente =
             <select
               value={deudaId}
               onChange={(e) => handleDeudaChange(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-primary focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+              className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white text-primary focus:outline-none focus:ring-2 focus:ring-primary font-medium"
             >
               <option value="">Abono general (sin vincular a una deuda concreta)</option>
               {deudas.map((d) => (
@@ -126,6 +209,39 @@ export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente =
               ))}
             </select>
           </div>
+
+          {/* Si la deuda seleccionada ya tiene tarjeta registrada, se refleja automáticamente */}
+          {tarjetaVinculada ? (
+            <div className="p-3 bg-blue-50/90 border border-blue-200/90 rounded-xl flex items-center gap-2.5 text-xs text-blue-900 animate-fade-in shadow-2xs">
+              <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                <CreditCard className="w-4 h-4" />
+              </div>
+              <div>
+                <span className="font-bold block leading-tight">Tarjeta vinculada a esta deuda:</span>
+                <span className="text-[11px] text-blue-700 font-medium">
+                  {tarjetaVinculada.nombre_banco} • {tarjetaVinculada.alias_tarjeta}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">
+                Tarjeta Asociada (Opcional)
+              </label>
+              <select
+                value={tarjetaId}
+                onChange={(e) => setTarjetaId(e.target.value)}
+                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white text-primary focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+              >
+                <option value="">Ninguna tarjeta vinculada</option>
+                {tarjetas.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nombre_banco} - {t.alias_tarjeta}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-primary mb-1">Método de Pago *</label>
@@ -139,7 +255,7 @@ export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente =
                     : 'border-slate-200 bg-white text-muted hover:bg-slate-50'
                 }`}
               >
-                Transferencia
+                Transferencia SPEI
               </button>
               <button
                 type="button"
@@ -162,7 +278,7 @@ export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente =
               required
               value={fechaPago}
               onChange={(e) => setFechaPago(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary"
+              className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
             />
           </div>
 
@@ -173,7 +289,7 @@ export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente =
               value={descripcion}
               onChange={(e) => setDescripcion(e.target.value)}
               placeholder="Ej. Transferencia SPEI folio 8912"
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary"
+              className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
             />
           </div>
 
