@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CreditCard, Plus, Trash2, Calendar, AlertCircle } from 'lucide-react';
+import { CreditCard, Plus, Trash2 } from 'lucide-react';
 import { db } from '../db';
 import { formatearMoneda } from '../utils/calculations';
 import TarjetaModal from '../components/TarjetaModal';

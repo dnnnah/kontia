@@ -10,7 +10,6 @@ import {
   Receipt,
   CreditCard,
   Banknote,
-  Building,
 } from 'lucide-react';
 import { db } from '../db';
 import { calcularSaldoCliente, formatearMoneda } from '../utils/calculations';
