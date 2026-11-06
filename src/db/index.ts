@@ -19,20 +19,29 @@ export class FinanzasControlDB extends Dexie {
       deudas: '++id, cliente_id, categoria_id, tarjeta_id, fecha_registro, fecha_limite_pago',
       pagos: '++id, cliente_id, metodo_pago, fecha_pago',
     });
+
+    this.version(2).stores({
+      usuarios: '++id, nombre, usuario, correo',
+      clientes: '++id, usuario_id, nombre, tipo_cliente, token_compartir, fecha_creacion',
+      tarjetas: '++id, usuario_id, nombre_banco, tipo_tarjeta, alias_tarjeta, dia_corte, dia_limite_pago',
+      categorias_deuda: '++id, usuario_id, nombre',
+      deudas: '++id, cliente_id, categoria_id, tarjeta_id, fecha_registro, fecha_limite_pago',
+      pagos: '++id, cliente_id, metodo_pago, fecha_pago',
+    });
   }
 }
 
 export const db = new FinanzasControlDB();
 
-export async function inicializarCategoriasPorDefecto(): Promise<void> {
+export async function inicializarCategoriasPorDefecto(usuarioId?: number): Promise<void> {
   const total = await db.categorias_deuda.count();
   if (total === 0) {
     await db.categorias_deuda.bulkAdd([
-      { nombre: 'Préstamo de dinero' },
-      { nombre: 'Compra con tarjeta' },
-      { nombre: 'Pago de servicio' },
-      { nombre: 'Venta / Producto' },
-      { nombre: 'Otro' },
+      { nombre: 'Préstamo de dinero', usuario_id: usuarioId },
+      { nombre: 'Compra con tarjeta', usuario_id: usuarioId },
+      { nombre: 'Pago de servicio', usuario_id: usuarioId },
+      { nombre: 'Venta / Producto', usuario_id: usuarioId },
+      { nombre: 'Otro', usuario_id: usuarioId },
     ]);
   }
 }

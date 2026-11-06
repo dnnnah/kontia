@@ -9,6 +9,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   tarjetaParaEditar?: Tarjeta | null;
+  usuarioId?: number;
   onSuccess?: () => void;
 }
 
@@ -16,6 +17,7 @@ export default function TarjetaModal({
   isOpen,
   onClose,
   tarjetaParaEditar,
+  usuarioId,
   onSuccess,
 }: Props) {
   const [bancoId, setBancoId] = useState<BancoId>('nu');
@@ -79,6 +81,7 @@ export default function TarjetaModal({
         });
       } else {
         await db.tarjetas.add({
+          usuario_id: usuarioId,
           nombre_banco: nombreBanco.trim(),
           banco_id: bancoId,
           alias_tarjeta: aliasTarjeta.trim(),

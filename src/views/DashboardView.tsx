@@ -14,9 +14,12 @@ import {
   Pencil,
   Banknote,
   ArrowLeftRight,
+  ExternalLink,
+  Globe,
 } from 'lucide-react';
 import { db } from '../db';
 import { Cliente } from '../types';
+import { useAuth } from '../context/AuthContext';
 import {
   calcularSaldoCliente,
   calcularMetricasDashboard,
@@ -34,10 +37,16 @@ import ClientFilters from '../components/ClientFilters';
 
 export default function DashboardView() {
   const navigate = useNavigate();
-  const clientes = useLiveQuery(() => db.clientes.toArray(), []) || [];
+  const { usuarioActual } = useAuth();
+
+  const todosClientes = useLiveQuery(() => db.clientes.toArray(), []) || [];
+  const clientes = todosClientes.filter((c) => c.usuario_id === usuarioActual?.id || !c.usuario_id);
+
   const deudas = useLiveQuery(() => db.deudas.toArray(), []) || [];
   const pagos = useLiveQuery(() => db.pagos.toArray(), []) || [];
-  const tarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
+
+  const todasTarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
+  const tarjetas = todasTarjetas.filter((t) => t.usuario_id === usuarioActual?.id || !t.usuario_id);
 
   const [modalClienteOpen, setModalClienteOpen] = useState(false);
   const [clienteParaEditar, setClienteParaEditar] = useState<Cliente | null>(null);
@@ -148,7 +157,7 @@ export default function DashboardView() {
               <div className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center text-primary"><Users className="w-4 h-4" /></div>
             </div>
             <p className="text-2xl sm:text-3xl font-extrabold text-primary mt-3 tracking-tight">{metricas.totalClientes}</p>
-            <p className="text-[11px] text-muted mt-0.5">En cartera activa</p>
+            <p className="text-[11px] text-muted mt-0.5">En tu cartera</p>
           </div>
           <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
             <div className="flex items-center justify-between text-muted text-xs font-semibold">
@@ -338,6 +347,37 @@ export default function DashboardView() {
                         <span className="text-xs font-bold text-status-danger">{formatearMoneda(c.resumen.saldoPendiente)}</span>
                       </div>
                     </div>
+
+                    {/* Enlace destacado del portal del cliente (fácil de ver y copiar) */}
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-3.5 p-2 bg-slate-50/90 border border-slate-200/80 rounded-xl flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Globe className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span className="font-mono text-[11px] text-slate-600 truncate" title={portalUrl}>
+                          {portalUrl}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopiarLink(c)}
+                          className="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:bg-slate-100 text-[10px] font-bold text-slate-700 transition shadow-2xs"
+                        >
+                          {copiadoId === c.id ? '¡Copiado!' : 'Copiar'}
+                        </button>
+                        <a
+                          href={portalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1 rounded-md text-slate-400 hover:text-blue-700 hover:bg-slate-100 transition"
+                          title="Abrir portal del cliente"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
@@ -352,7 +392,7 @@ export default function DashboardView() {
                         title="Copiar enlace del portal"
                       >
                         <Share2 className="w-3.5 h-3.5" />
-                        <span>{copiadoId === c.id ? '¡Copiado!' : 'Enlace'}</span>
+                        <span>{copiadoId === c.id ? '¡Copiado!' : 'Compartir'}</span>
                       </button>
 
                       <a
@@ -361,7 +401,7 @@ export default function DashboardView() {
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
                         className="inline-flex items-center gap-1 text-xs text-emerald-600 hover:text-emerald-700 transition font-medium"
-                        title="Enviar por WhatsApp"
+                        title="Enviar recordatorio por WhatsApp"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         <span>WhatsApp</span>
@@ -405,6 +445,7 @@ export default function DashboardView() {
       <ClienteModal
         isOpen={modalClienteOpen}
         clienteParaEditar={clienteParaEditar}
+        usuarioId={usuarioActual?.id}
         onClose={() => { setModalClienteOpen(false); setClienteParaEditar(null); }}
       />
       {clienteSeleccionadoId && (

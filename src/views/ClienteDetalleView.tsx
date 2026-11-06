@@ -12,6 +12,8 @@ import {
   Banknote,
   MessageCircle,
   Pencil,
+  ExternalLink,
+  Globe,
 } from 'lucide-react';
 import { db } from '../db';
 import { calcularSaldoCliente, formatearMoneda } from '../utils/calculations';
@@ -138,6 +140,35 @@ export default function ClienteDetalleView() {
             >
               <MessageCircle className="w-4 h-4" />
               <span>WhatsApp</span>
+            </a>
+          </div>
+        </div>
+
+        {/* Enlace destacado del portal del cliente */}
+        <div className="p-3 bg-slate-50/90 border border-slate-200/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Globe className="w-4 h-4 text-blue-600 shrink-0" />
+            <span className="font-mono text-xs text-slate-700 truncate select-all" title={urlPortal}>
+              {urlPortal}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopiarLink}
+              className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-primary transition shadow-2xs"
+            >
+              {copiado ? '¡Copiado!' : 'Copiar Enlace'}
+            </button>
+            <a
+              href={urlPortal}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/60 font-bold text-xs transition"
+              title="Abrir portal del cliente"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Abrir</span>
             </a>
           </div>
         </div>

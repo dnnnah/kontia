@@ -3,13 +3,16 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { CreditCard, Plus, Trash2, Calendar, AlertTriangle, Pencil, Wallet, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { db } from '../db';
 import { Tarjeta } from '../types';
+import { useAuth } from '../context/AuthContext';
 import { formatearMoneda, calcularResumenTarjeta } from '../utils/calculations';
 import { calcularCicloTarjeta } from '../utils/cardBilling';
 import TarjetaModal from '../components/TarjetaModal';
 import VisualCreditCard from '../components/VisualCreditCard';
 
 export default function TarjetasView() {
-  const tarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
+  const { usuarioActual } = useAuth();
+  const todasTarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
+  const tarjetas = todasTarjetas.filter((t) => t.usuario_id === usuarioActual?.id || !t.usuario_id);
   const deudas = useLiveQuery(() => db.deudas.toArray(), []) || [];
   const pagos = useLiveQuery(() => db.pagos.toArray(), []) || [];
   const [modalOpen, setModalOpen] = useState(false);
@@ -199,6 +202,7 @@ export default function TarjetasView() {
       <TarjetaModal
         isOpen={modalOpen}
         tarjetaParaEditar={tarjetaParaEditar}
+        usuarioId={usuarioActual?.id}
         onClose={() => {
           setModalOpen(false);
           setTarjetaParaEditar(null);

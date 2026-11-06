@@ -7,6 +7,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   clienteParaEditar?: Cliente | null;
+  usuarioId?: number;
   onCreated?: (clienteId: number) => void;
   onUpdated?: () => void;
 }
@@ -24,6 +25,7 @@ export default function ClienteModal({
   isOpen,
   onClose,
   clienteParaEditar,
+  usuarioId,
   onCreated,
   onUpdated,
 }: Props) {
@@ -57,15 +59,16 @@ export default function ClienteModal({
       if (esEdicion && clienteParaEditar?.id) {
         await db.clientes.update(clienteParaEditar.id, {
           nombre: nombre.trim(),
-          telefono: telefono.trim(),
+          telefono: telefono.replace(/\D/g, '').slice(0, 10),
           tipo_deuda: tipoDeuda,
           tipo_cliente: tipoDeuda,
         });
         if (onUpdated) onUpdated();
       } else {
         const id = await db.clientes.add({
+          usuario_id: usuarioId,
           nombre: nombre.trim(),
-          telefono: telefono.trim(),
+          telefono: telefono.replace(/\D/g, '').slice(0, 10),
           tipo_deuda: tipoDeuda,
           tipo_cliente: tipoDeuda,
           token_compartir: crypto.randomUUID(),
@@ -120,16 +123,31 @@ export default function ClienteModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-primary mb-1">Teléfono (solo dígitos)</label>
+            <label className="block text-xs font-semibold text-primary mb-1">Teléfono (solo dígitos numéricos)</label>
             <input
               type="tel"
               inputMode="numeric"
               pattern="[0-9]*"
+              maxLength={10}
               value={telefono}
+              onKeyDown={(e) => {
+                if (
+                  !/[0-9]/.test(e.key) &&
+                  !['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Enter'].includes(e.key)
+                ) {
+                  e.preventDefault();
+                }
+              }}
+              onPaste={(e) => {
+                e.preventDefault();
+                const pastedText = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 10);
+                setTelefono(pastedText);
+              }}
               onChange={(e) => setTelefono(e.target.value.replace(/\D/g, '').slice(0, 10))}
               placeholder="Ej. 5512345678 (10 dígitos)"
               className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium font-mono"
             />
+            <p className="text-[10px] text-muted mt-1">Solo dígitos del 0 al 9, sin guiones ni espacios.</p>
           </div>
 
           <div>

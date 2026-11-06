@@ -26,12 +26,16 @@ export type BancoId =
 export interface Usuario {
   id?: number;
   nombre: string;
+  apellido: string;
+  usuario: string; // Nombre de usuario para login
+  correo: string;  // Correo para recuperación de contraseña
   contrasena: string;
   fecha_creacion: string;
 }
 
 export interface Cliente {
   id?: number;
+  usuario_id?: number;
   nombre: string;
   telefono: string;
   tipo_deuda: TipoDeuda | string;
@@ -42,11 +46,13 @@ export interface Cliente {
 
 export interface CategoriaDeuda {
   id?: number;
+  usuario_id?: number;
   nombre: string;
 }
 
 export interface Tarjeta {
   id?: number;
+  usuario_id?: number;
   nombre_banco: string;
   banco_id?: BancoId;
   tipo_tarjeta: TipoTarjeta;

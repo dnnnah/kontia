@@ -1,29 +1,78 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach } from 'vitest';
 import App from '../App';
+import { db } from '../db';
 
-describe('kontia PWA App', () => {
-  it('renderiza la marca de la aplicación y el encabezado profesional', () => {
+describe('kontia PWA App - Autenticación y Gate', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await db.usuarios.clear();
+    await db.clientes.clear();
+    await db.tarjetas.clear();
+  });
+
+  it('muestra la pantalla de autenticación obligatoria si no hay sesión activa', async () => {
     render(<App />);
+
     expect(screen.getByText('kontia')).toBeInTheDocument();
-    expect(screen.getByText('Control de Cobros & Tarjetas')).toBeInTheDocument();
+    expect(screen.getByText(/Control inteligente de cobros/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /iniciar sesión/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /crear cuenta/i })).toBeInTheDocument();
+    expect(screen.getByText(/¿olvidaste tu contraseña\?/i)).toBeInTheDocument();
+
     const logos = screen.getAllByAltText('kontia');
     expect(logos.length).toBeGreaterThan(0);
     expect(logos[0]).toHaveAttribute('src', '/logo.svg');
   });
 
-  it('muestra las tarjetas de métricas financieras clave', () => {
+  it('permite alternar entre inicio de sesión, creación de cuenta y recuperación', async () => {
     render(<App />);
-    expect(screen.getByText('Total Clientes')).toBeInTheDocument();
-    expect(screen.getByText('Deuda Total')).toBeInTheDocument();
-    expect(screen.getByText('Total Recuperado')).toBeInTheDocument();
-    expect(screen.getByText('Saldo por Cobrar')).toBeInTheDocument();
+
+    // Pestaña Crear Cuenta
+    const botonCrearCuenta = screen.getByRole('button', { name: /crear cuenta/i });
+    fireEvent.click(botonCrearCuenta);
+
+    expect(screen.getByPlaceholderText('Ej. Carlos')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Ej. Mendoza')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('ej. carlosmendoza')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('tu@correo.com')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /crear cuenta y comenzar/i })).toBeInTheDocument();
+
+    // Modo Recuperar Contraseña
+    const botonIniciarSesionTab = screen.getByRole('button', { name: /iniciar sesión/i });
+    fireEvent.click(botonIniciarSesionTab);
+
+    const linkOlvido = screen.getByText(/¿olvidaste tu contraseña\?/i);
+    fireEvent.click(linkOlvido);
+
+    expect(screen.getByText(/recuperar contraseña/i)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('tu@correo.com')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Nombre')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Apellido')).toBeInTheDocument();
   });
 
-  it('renderiza las opciones de navegación y botón de nuevo cliente', () => {
+  it('accede al dashboard completo cuando el usuario tiene una sesión activa', async () => {
+    // Simular usuario existente con sesión guardada en localStorage
+    const usuarioId = await db.usuarios.add({
+      nombre: 'Alejandro',
+      apellido: 'López',
+      usuario: 'alexlopez',
+      correo: 'alex@kontia.app',
+      contrasena: '12345',
+      fecha_creacion: new Date().toISOString(),
+    });
+    localStorage.setItem('kontia_active_user_id', String(usuarioId));
+
     render(<App />);
-    const botonesNuevoCliente = screen.getAllByRole('button', { name: /nuevo cliente/i });
-    expect(botonesNuevoCliente.length).toBeGreaterThan(0);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Alejandro/i)).toBeInTheDocument();
+      expect(screen.getByText('Total Clientes')).toBeInTheDocument();
+      expect(screen.getByText('Deuda Total')).toBeInTheDocument();
+      expect(screen.getByText('Total Recuperado')).toBeInTheDocument();
+      expect(screen.getByText('Saldo por Cobrar')).toBeInTheDocument();
+    });
+
     const enlacesTarjetas = screen.getAllByRole('link', { name: /tarjetas/i });
     expect(enlacesTarjetas.length).toBeGreaterThan(0);
   });

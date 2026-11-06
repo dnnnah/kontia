@@ -157,9 +157,18 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       // Sincronizar usuario administrador si viene en el payload
       if (usuario && usuario.nombre) {
         await sql`
-          INSERT INTO usuarios (nombre, contrasena_hash)
-          VALUES (${usuario.nombre}, ${usuario.contrasena || 'offline_hash'})
-          ON CONFLICT (id) DO NOTHING
+          INSERT INTO usuarios (nombre, apellido, usuario, correo, contrasena_hash)
+          VALUES (
+            ${usuario.nombre},
+            ${usuario.apellido || ''},
+            ${usuario.usuario || usuario.nombre.toLowerCase().replace(/\s+/g, '')},
+            ${usuario.correo || 'admin@kontia.app'},
+            ${usuario.contrasena || 'offline_hash'}
+          )
+          ON CONFLICT (usuario) DO UPDATE SET
+            nombre = EXCLUDED.nombre,
+            apellido = EXCLUDED.apellido,
+            correo = EXCLUDED.correo
         `;
       }
 
