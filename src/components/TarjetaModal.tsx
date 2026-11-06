@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { X, CreditCard } from 'lucide-react';
 import { db } from '../db';
-import { TipoTarjeta } from '../types';
+import { TipoTarjeta, RedPago, BancoId } from '../types';
+import { BANCOS_MEXICO } from '../utils/cardThemes';
+import VisualCreditCard from './VisualCreditCard';
 
 interface Props {
   isOpen: boolean;
@@ -10,14 +12,23 @@ interface Props {
 }
 
 export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
-  const [nombreBanco, setNombreBanco] = useState('');
+  const [bancoId, setBancoId] = useState<BancoId>('nu');
+  const [nombreBanco, setNombreBanco] = useState('Nu México');
   const [aliasTarjeta, setAliasTarjeta] = useState('');
+  const [redPago, setRedPago] = useState<RedPago>('mastercard');
+  const [ultimosDigitos, setUltimosDigitos] = useState('');
   const [tipoTarjeta, setTipoTarjeta] = useState<TipoTarjeta>('credito');
   const [diaCorte, setDiaCorte] = useState<string>('15');
   const [diaLimitePago, setDiaLimitePago] = useState<string>('5');
   const [cargando, setCargando] = useState(false);
 
   if (!isOpen) return null;
+
+  function handleBancoChange(id: BancoId) {
+    setBancoId(id);
+    const banco = BANCOS_MEXICO[id];
+    setNombreBanco(banco ? banco.nombre : '');
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -27,14 +38,17 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
     try {
       await db.tarjetas.add({
         nombre_banco: nombreBanco.trim(),
+        banco_id: bancoId,
         alias_tarjeta: aliasTarjeta.trim(),
         tipo_tarjeta: tipoTarjeta,
+        red_pago: redPago,
+        ultimos_digitos: ultimosDigitos.trim() || undefined,
         dia_corte: diaCorte ? parseInt(diaCorte, 10) : undefined,
         dia_limite_pago: diaLimitePago ? parseInt(diaLimitePago, 10) : undefined,
         fecha_creacion: new Date().toISOString(),
       });
-      setNombreBanco('');
       setAliasTarjeta('');
+      setUltimosDigitos('');
       onClose();
       if (onSuccess) onSuccess();
     } finally {
@@ -43,8 +57,8 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-card w-full max-w-md rounded-2xl border border-border shadow-xl p-6 relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="bg-card w-full max-w-lg rounded-2xl border border-border shadow-xl p-6 relative my-8">
         <button onClick={onClose} type="button" className="absolute right-4 top-4 text-muted hover:text-primary transition">
           <X className="w-5 h-5" />
         </button>
@@ -55,23 +69,41 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
           </div>
           <div>
             <h3 className="text-base font-bold text-primary">Configurar Tarjeta Bancaria</h3>
-            <p className="text-xs text-muted">Para asociar compras y vigilar fechas de corte</p>
+            <p className="text-xs text-muted">Bancos de México, colores oficiales y fechas de corte</p>
           </div>
+        </div>
+
+        {/* Vista previa en vivo de la tarjeta */}
+        <div className="mb-4 max-w-xs mx-auto">
+          <VisualCreditCard
+            tarjeta={{
+              nombre_banco: nombreBanco,
+              banco_id: bancoId,
+              alias_tarjeta: aliasTarjeta || 'Mi Tarjeta',
+              tipo_tarjeta: tipoTarjeta,
+              red_pago: redPago,
+              ultimos_digitos: ultimosDigitos,
+              dia_corte: diaCorte ? parseInt(diaCorte, 10) : undefined,
+              dia_limite_pago: diaLimitePago ? parseInt(diaLimitePago, 10) : undefined,
+            }}
+          />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-xs font-semibold text-primary mb-1">Banco / Emisor *</label>
-              <input
-                type="text"
-                required
-                value={nombreBanco}
-                onChange={(e) => setNombreBanco(e.target.value)}
-                placeholder="Ej. BBVA, Nu, Citibanamex"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-primary"
-              />
+              <select
+                value={bancoId}
+                onChange={(e) => handleBancoChange(e.target.value as BancoId)}
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-white focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+              >
+                {Object.values(BANCOS_MEXICO).map((b) => (
+                  <option key={b.id} value={b.id}>{b.nombre}</option>
+                ))}
+              </select>
             </div>
+
             <div>
               <label className="block text-xs font-semibold text-primary mb-1">Alias de Tarjeta *</label>
               <input
@@ -79,8 +111,42 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
                 required
                 value={aliasTarjeta}
                 onChange={(e) => setAliasTarjeta(e.target.value)}
-                placeholder="Ej. Azul 4321"
+                placeholder="Ej. Moradita, Azul Oro"
                 className="w-full px-3 py-2 text-sm rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">Red de Pago</label>
+              <div className="grid grid-cols-3 gap-1">
+                {(['mastercard', 'visa', 'amex'] as RedPago[]).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRedPago(r)}
+                    className={`py-1.5 px-2 text-[11px] font-bold rounded-lg border text-center uppercase transition ${
+                      redPago === r
+                        ? 'border-primary bg-primary text-white'
+                        : 'border-border bg-white text-muted hover:bg-slate-50'
+                    }`}
+                  >
+                    {r === 'mastercard' ? 'Master' : r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">Últimos 4 Dígitos</label>
+              <input
+                type="text"
+                maxLength={4}
+                value={ultimosDigitos}
+                onChange={(e) => setUltimosDigitos(e.target.value.replace(/\D/g, ''))}
+                placeholder="Ej. 1234"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-primary font-mono"
               />
             </div>
           </div>
@@ -91,7 +157,7 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
               <button
                 type="button"
                 onClick={() => setTipoTarjeta('credito')}
-                className={`py-2 px-3 text-xs font-semibold rounded-lg border text-center transition ${
+                className={`py-1.5 px-3 text-xs font-semibold rounded-lg border text-center transition ${
                   tipoTarjeta === 'credito'
                     ? 'border-primary bg-primary text-white'
                     : 'border-border bg-white text-muted hover:bg-slate-50'
@@ -102,7 +168,7 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
               <button
                 type="button"
                 onClick={() => setTipoTarjeta('debito')}
-                className={`py-2 px-3 text-xs font-semibold rounded-lg border text-center transition ${
+                className={`py-1.5 px-3 text-xs font-semibold rounded-lg border text-center transition ${
                   tipoTarjeta === 'debito'
                     ? 'border-primary bg-primary text-white'
                     : 'border-border bg-white text-muted hover:bg-slate-50'
@@ -123,7 +189,6 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
                   max="31"
                   value={diaCorte}
                   onChange={(e) => setDiaCorte(e.target.value)}
-                  placeholder="Día (1-31)"
                   className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-white focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
@@ -135,7 +200,6 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
                   max="31"
                   value={diaLimitePago}
                   onChange={(e) => setDiaLimitePago(e.target.value)}
-                  placeholder="Día (1-31)"
                   className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-white focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
