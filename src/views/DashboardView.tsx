@@ -16,10 +16,13 @@ import {
   ArrowLeftRight,
   ExternalLink,
   Globe,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import { db } from '../db';
 import { Cliente } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { eliminarClienteCompleto } from '../services/syncService';
 import {
   calcularSaldoCliente,
   calcularMetricasDashboard,
@@ -103,6 +106,16 @@ export default function DashboardView() {
     }
   }
 
+  async function handleEliminarCliente(c: Cliente) {
+    if (!c.id) return;
+    const seguro = confirm(
+      `¿Estás seguro de eliminar a ${c.nombre}?\n\nEsta acción eliminará permanentemente al cliente junto con todas sus deudas y abonos registrados tanto en este dispositivo como en la nube.`
+    );
+    if (!seguro) return;
+
+    await eliminarClienteCompleto(c.id);
+  }
+
   function limpiarFiltros() {
     setBusqueda('');
     setSoloPendientes(false);
@@ -183,6 +196,42 @@ export default function DashboardView() {
             <p className="text-2xl sm:text-3xl font-extrabold text-status-danger mt-3 tracking-tight">{formatearMoneda(metricas.adeudoPendienteGeneral)}</p>
             <p className="text-[11px] text-muted mt-0.5">Pendiente de pago</p>
           </div>
+        </div>
+
+        {/* Acciones Rápidas Principales para registrar fácilmente */}
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              setClienteSeleccionadoId(null);
+              setModalDeudaOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-status-danger text-white text-xs font-bold hover:bg-red-700 transition shadow-xs"
+          >
+            <Plus className="w-4 h-4" /> Registrar Cargo / Deuda
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setClienteSeleccionadoId(null);
+              setModalPagoOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-status-success text-white text-xs font-bold hover:bg-emerald-700 transition shadow-xs"
+          >
+            <Plus className="w-4 h-4" /> Registrar Abono
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setClienteParaEditar(null);
+              setModalClienteOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-slate-800 transition shadow-xs"
+          >
+            <Plus className="w-4 h-4" /> Nuevo Cliente
+          </button>
         </div>
 
         {/* Desglose de Abonos por Método de Pago */}
@@ -316,6 +365,17 @@ export default function DashboardView() {
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleEliminarCliente(c);
+                            }}
+                            title="Eliminar cliente"
+                            className="text-muted hover:text-status-danger transition p-0.5 rounded hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
                         </div>
                         <span className="inline-block mt-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700">
                           {tipoDeuda}
@@ -420,6 +480,17 @@ export default function DashboardView() {
                       >
                         Abonar
                       </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setClienteSeleccionadoId(c.id || null);
+                          setModalDeudaOpen(true);
+                        }}
+                        className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 transition"
+                      >
+                        Cargo
+                      </button>
                       <Link
                         to={`/clientes/${c.id}`}
                         onClick={(e) => e.stopPropagation()}
@@ -448,20 +519,17 @@ export default function DashboardView() {
         usuarioId={usuarioActual?.id}
         onClose={() => { setModalClienteOpen(false); setClienteParaEditar(null); }}
       />
-      {clienteSeleccionadoId && (
-        <>
-          <DeudaModal
-            isOpen={modalDeudaOpen}
-            onClose={() => { setModalDeudaOpen(false); setClienteSeleccionadoId(null); }}
-            clienteId={clienteSeleccionadoId}
-          />
-          <PagoModal
-            isOpen={modalPagoOpen}
-            onClose={() => { setModalPagoOpen(false); setClienteSeleccionadoId(null); }}
-            clienteId={clienteSeleccionadoId}
-          />
-        </>
-      )}
+      
+      <DeudaModal
+        isOpen={modalDeudaOpen}
+        onClose={() => { setModalDeudaOpen(false); setClienteSeleccionadoId(null); }}
+        clienteId={clienteSeleccionadoId || undefined}
+      />
+      <PagoModal
+        isOpen={modalPagoOpen}
+        onClose={() => { setModalPagoOpen(false); setClienteSeleccionadoId(null); }}
+        clienteId={clienteSeleccionadoId || undefined}
+      />
     </div>
   );
 }

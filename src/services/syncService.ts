@@ -24,9 +24,10 @@ export async function sincronizarConNube(): Promise<SyncResult> {
     const activeUserIdStr = localStorage.getItem(SESSION_STORAGE_KEY);
     const activeUserId = activeUserIdStr ? Number(activeUserIdStr) : undefined;
 
-    const [todosClientes, todasTarjetas, deudas, pagos, usuario] = await Promise.all([
+    const [todosClientes, todasTarjetas, todasCategorias, deudas, pagos, usuario] = await Promise.all([
       db.clientes.toArray(),
       db.tarjetas.toArray(),
+      db.categorias_deuda.toArray(),
       db.deudas.toArray(),
       db.pagos.toArray(),
       activeUserId ? db.usuarios.get(activeUserId) : db.usuarios.toCollection().first(),
@@ -41,6 +42,7 @@ export async function sincronizarConNube(): Promise<SyncResult> {
 
     const clientes = todosClientes.filter((c) => !c.usuario_id || c.usuario_id === usuario.id);
     const tarjetas = todasTarjetas.filter((t) => !t.usuario_id || t.usuario_id === usuario.id);
+    const categorias = todasCategorias.filter((cat) => !cat.usuario_id || cat.usuario_id === usuario.id);
 
     const respuesta = await fetch('/api/sync', {
       method: 'POST',
@@ -50,6 +52,7 @@ export async function sincronizarConNube(): Promise<SyncResult> {
       body: JSON.stringify({
         clientes,
         tarjetas,
+        categorias,
         deudas,
         pagos,
         usuario,
@@ -170,5 +173,22 @@ export async function verificarEstadoAPI(): Promise<{
     };
   } catch {
     return { online: false, databaseStatus: 'offline' };
+  }
+}
+
+/**
+ * Elimina un cliente localmente (en cascada deudas y pagos) y notifica a la nube en Neon
+ */
+export async function eliminarClienteCompleto(clienteId: number): Promise<void> {
+  await db.deudas.where('cliente_id').equals(clienteId).delete();
+  await db.pagos.where('cliente_id').equals(clienteId).delete();
+  await db.clientes.delete(clienteId);
+
+  if (navigator.onLine) {
+    try {
+      await fetch(`/api/clientes/${clienteId}`, { method: 'DELETE' });
+    } catch (err) {
+      console.warn('Error al eliminar cliente en la nube:', err);
+    }
   }
 }

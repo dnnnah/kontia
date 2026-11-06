@@ -571,11 +571,42 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         }
       }
 
+      // 4.6 Sincronizar categorías de deuda personalizadas del usuario
+      const categorias = body.categorias || [];
+      for (const cat of categorias) {
+        if (!cat.nombre) continue;
+        const catExistente = await sql`
+          SELECT id FROM categorias_deuda 
+          WHERE nombre = ${cat.nombre} AND (usuario_id = ${usuarioId || null} OR usuario_id IS NULL)
+          LIMIT 1
+        `;
+        if (catExistente.length === 0) {
+          await sql`
+            INSERT INTO categorias_deuda (usuario_id, nombre)
+            VALUES (${usuarioId || cat.usuario_id || null}, ${cat.nombre})
+          `;
+        }
+      }
+
       return respuestaJSON(200, {
         success: true,
         mensaje: 'Datos sincronizados exitosamente con Neon PostgreSQL',
         timestamp: new Date().toISOString(),
       });
+    }
+
+    // 5. Eliminar cliente completo: DELETE /api/clientes/:id
+    if (recurso === 'clientes' && subrecurso && event.httpMethod === 'DELETE') {
+      if (!isDbConfigured()) {
+        return respuestaJSON(503, { error: 'Base de datos no configurada.' });
+      }
+      const sql = getDb();
+      await ensureDatabaseSchema(sql);
+      const clienteIdNum = Number(subrecurso);
+      await sql`DELETE FROM deudas WHERE cliente_id = ${clienteIdNum}`;
+      await sql`DELETE FROM pagos WHERE cliente_id = ${clienteIdNum}`;
+      await sql`DELETE FROM clientes WHERE id = ${clienteIdNum}`;
+      return respuestaJSON(200, { success: true, mensaje: 'Cliente eliminado correctamente en Neon' });
     }
 
     return respuestaJSON(404, { error: `Ruta no encontrada: ${event.httpMethod} ${event.path}` });
