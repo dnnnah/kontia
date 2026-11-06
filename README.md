@@ -39,10 +39,10 @@
 
 ```text
 ├── docs/
-│   ├── arquitectura-y-base-de-datos.md     # Arquitectura técnica y esquema SQL
-│   ├── documento-de-producto.md            # PRD, propuesta de valor y fases
-│   ├── especificaciones-diseno.md          # Paleta, componentes y UX
-│   └── especificaciones-funcionales.md     # Reglas de negocio y flujos
+│   ├── architecture.md                     # Arquitectura técnica y esquema SQL
+│   ├── product.md                          # PRD, propuesta de valor y roadmap
+│   ├── design.md                           # Paleta, componentes y UX
+│   └── specs.md                            # Reglas de negocio y flujos
 ├── e2e/
 │   └── smoke.spec.ts                       # Pruebas End-to-End con Playwright
 ├── public/
