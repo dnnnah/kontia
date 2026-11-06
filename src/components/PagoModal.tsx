@@ -59,6 +59,9 @@ export default function PagoModal({ isOpen, onClose, clienteId, saldoPendiente =
       setDescripcion('');
       onClose();
       if (onSuccess) onSuccess();
+      import('../services/syncService').then(({ sincronizarConNube }) => {
+        sincronizarConNube().catch(() => {});
+      });
     } finally {
       setCargando(false);
     }

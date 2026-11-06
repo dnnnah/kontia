@@ -97,6 +97,9 @@ export default function TarjetaModal({
       setUltimosDigitos('');
       onClose();
       if (onSuccess) onSuccess();
+      import('../services/syncService').then(({ sincronizarConNube }) => {
+        sincronizarConNube().catch(() => {});
+      });
     } finally {
       setCargando(false);
     }

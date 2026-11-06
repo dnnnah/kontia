@@ -79,6 +79,9 @@ export default function ClienteModal({
       setNombre('');
       setTelefono('');
       onClose();
+      import('../services/syncService').then(({ sincronizarConNube }) => {
+        sincronizarConNube().catch(() => {});
+      });
     } finally {
       setCargando(false);
     }

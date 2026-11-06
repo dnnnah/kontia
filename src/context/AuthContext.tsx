@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { db, inicializarCategoriasPorDefecto } from '../db';
 import { Usuario } from '../types';
+import { hidratarDatosDesdeNube } from '../services/syncService';
 
 interface RegisterData {
   nombre: string;
@@ -63,7 +64,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Ingresa tu usuario/correo y contraseña.' };
     }
 
-    // 1. Intentar inicio de sesión en la nube (Neon PostgreSQL) para sincronizar entre dispositivos (tipo Instagram)
+    // 1. Intentar inicio de sesión en la nube (Neon PostgreSQL) para sincronizar entre dispositivos
     if (navigator.onLine) {
       try {
         const respuesta = await fetch('/api/auth/login', {
@@ -76,30 +77,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const resultado = await respuesta.json();
           const { usuario, datos } = resultado;
 
-          // Guardar usuario en IndexedDB local
-          await db.usuarios.put(usuario);
+          const usuarioNormalizado: Usuario = {
+            ...usuario,
+            id: Number(usuario.id),
+          };
 
-          // Descargar e hidratar todos los clientes, tarjetas, deudas y abonos en el nuevo dispositivo
+          // Guardar usuario en IndexedDB local
+          await db.usuarios.put(usuarioNormalizado);
+
+          // Descargar e hidratar todos los clientes, tarjetas, deudas y abonos con tipos numéricos normalizados
           if (datos) {
-            if (datos.clientes && datos.clientes.length > 0) {
-              await db.clientes.bulkPut(datos.clientes);
-            }
-            if (datos.tarjetas && datos.tarjetas.length > 0) {
-              await db.tarjetas.bulkPut(datos.tarjetas);
-            }
-            if (datos.categorias && datos.categorias.length > 0) {
-              await db.categorias_deuda.bulkPut(datos.categorias);
-            }
-            if (datos.deudas && datos.deudas.length > 0) {
-              await db.deudas.bulkPut(datos.deudas);
-            }
-            if (datos.pagos && datos.pagos.length > 0) {
-              await db.pagos.bulkPut(datos.pagos);
-            }
+            await hidratarDatosDesdeNube(datos);
           }
 
-          setUsuarioActual(usuario);
-          localStorage.setItem(SESSION_STORAGE_KEY, String(usuario.id));
+          setUsuarioActual(usuarioNormalizado);
+          localStorage.setItem(SESSION_STORAGE_KEY, String(usuarioNormalizado.id));
           return { success: true };
         } else if (respuesta.status === 401 || respuesta.status === 404) {
           const errData = await respuesta.json().catch(() => ({}));
@@ -162,7 +154,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (respuesta.ok) {
           const resultado = await respuesta.json();
           const usuarioServidor: Usuario = {
-            id: resultado.usuario.id,
+            id: Number(resultado.usuario.id),
             nombre,
             apellido,
             usuario,

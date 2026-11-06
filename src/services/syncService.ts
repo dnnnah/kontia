@@ -6,6 +6,8 @@ export interface SyncResult {
   timestamp?: string;
 }
 
+const SESSION_STORAGE_KEY = 'kontia_active_user_id';
+
 /**
  * Sincroniza los registros locales de Dexie (IndexedDB) con la base de datos en Neon PostgreSQL
  * mediante la función serverless de Netlify (/api/sync).
@@ -19,13 +21,26 @@ export async function sincronizarConNube(): Promise<SyncResult> {
   }
 
   try {
-    const [clientes, tarjetas, deudas, pagos, usuario] = await Promise.all([
+    const activeUserIdStr = localStorage.getItem(SESSION_STORAGE_KEY);
+    const activeUserId = activeUserIdStr ? Number(activeUserIdStr) : undefined;
+
+    const [todosClientes, todasTarjetas, deudas, pagos, usuario] = await Promise.all([
       db.clientes.toArray(),
       db.tarjetas.toArray(),
       db.deudas.toArray(),
       db.pagos.toArray(),
-      db.usuarios.toCollection().first(),
+      activeUserId ? db.usuarios.get(activeUserId) : db.usuarios.toCollection().first(),
     ]);
+
+    if (!usuario) {
+      return {
+        success: false,
+        message: 'No hay sesión de usuario activa para sincronizar.',
+      };
+    }
+
+    const clientes = todosClientes.filter((c) => !c.usuario_id || c.usuario_id === usuario.id);
+    const tarjetas = todasTarjetas.filter((t) => !t.usuario_id || t.usuario_id === usuario.id);
 
     const respuesta = await fetch('/api/sync', {
       method: 'POST',
@@ -50,6 +65,12 @@ export async function sincronizarConNube(): Promise<SyncResult> {
     }
 
     const data = await respuesta.json();
+
+    // Si el servidor devuelve los datos actualizados desde Neon, hidratar localmente
+    if (data.datos) {
+      await hidratarDatosDesdeNube(data.datos);
+    }
+
     return {
       success: true,
       message: data.mensaje || 'Sincronización completada con éxito.',
@@ -60,6 +81,75 @@ export async function sincronizarConNube(): Promise<SyncResult> {
       success: false,
       message: error instanceof Error ? error.message : 'Error inesperado de red al sincronizar.',
     };
+  }
+}
+
+/**
+ * Normaliza los tipos devueltos por PostgreSQL (ej. DECIMAL viene como string "1500.00")
+ * y los guarda limpiamente en IndexedDB local.
+ */
+export async function hidratarDatosDesdeNube(datos: {
+  clientes?: any[];
+  tarjetas?: any[];
+  categorias?: any[];
+  deudas?: any[];
+  pagos?: any[];
+}): Promise<void> {
+  if (datos.clientes && datos.clientes.length > 0) {
+    const clientesLimpios = datos.clientes.map((c) => ({
+      ...c,
+      id: Number(c.id),
+      usuario_id: c.usuario_id ? Number(c.usuario_id) : undefined,
+      tipo_deuda: c.tipo_deuda || c.tipo_cliente || 'Préstamo personal',
+      telefono: c.telefono || '',
+    }));
+    await db.clientes.bulkPut(clientesLimpios);
+  }
+
+  if (datos.tarjetas && datos.tarjetas.length > 0) {
+    const tarjetasLimpias = datos.tarjetas.map((t) => ({
+      ...t,
+      id: Number(t.id),
+      usuario_id: t.usuario_id ? Number(t.usuario_id) : undefined,
+      dia_corte: t.dia_corte ? Number(t.dia_corte) : undefined,
+      dia_limite_pago: t.dia_limite_pago ? Number(t.dia_limite_pago) : undefined,
+    }));
+    await db.tarjetas.bulkPut(tarjetasLimpias);
+  }
+
+  if (datos.categorias && datos.categorias.length > 0) {
+    const categoriasLimpias = datos.categorias.map((cat) => ({
+      ...cat,
+      id: Number(cat.id),
+      usuario_id: cat.usuario_id ? Number(cat.usuario_id) : undefined,
+    }));
+    await db.categorias_deuda.bulkPut(categoriasLimpias);
+  }
+
+  if (datos.deudas && datos.deudas.length > 0) {
+    const deudasLimpias = datos.deudas.map((d) => ({
+      ...d,
+      id: Number(d.id),
+      cliente_id: Number(d.cliente_id),
+      categoria_id: d.categoria_id ? Number(d.categoria_id) : undefined,
+      tarjeta_id: d.tarjeta_id ? Number(d.tarjeta_id) : undefined,
+      monto_total: Number(d.monto_total),
+      fecha_registro: typeof d.fecha_registro === 'string' ? d.fecha_registro.split('T')[0] : new Date().toISOString().split('T')[0],
+      fecha_limite_pago: d.fecha_limite_pago && typeof d.fecha_limite_pago === 'string' ? d.fecha_limite_pago.split('T')[0] : undefined,
+    }));
+    await db.deudas.bulkPut(deudasLimpias);
+  }
+
+  if (datos.pagos && datos.pagos.length > 0) {
+    const pagosLimpios = datos.pagos.map((p) => ({
+      ...p,
+      id: Number(p.id),
+      cliente_id: Number(p.cliente_id),
+      deuda_id: p.deuda_id ? Number(p.deuda_id) : undefined,
+      monto: Number(p.monto),
+      fecha_pago: typeof p.fecha_pago === 'string' ? p.fecha_pago.split('T')[0] : new Date().toISOString().split('T')[0],
+    }));
+    await db.pagos.bulkPut(pagosLimpios);
   }
 }
 
