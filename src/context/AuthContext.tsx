@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { db } from '../db';
+import { db, inicializarCategoriasPorDefecto } from '../db';
 import { Usuario } from '../types';
 
 interface RegisterData {
@@ -63,6 +63,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Ingresa tu usuario/correo y contraseña.' };
     }
 
+    // 1. Intentar inicio de sesión en la nube (Neon PostgreSQL) para sincronizar entre dispositivos (tipo Instagram)
+    if (navigator.onLine) {
+      try {
+        const respuesta = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ usuarioOEmail: termino, contrasena }),
+        });
+
+        if (respuesta.ok) {
+          const resultado = await respuesta.json();
+          const { usuario, datos } = resultado;
+
+          // Guardar usuario en IndexedDB local
+          await db.usuarios.put(usuario);
+
+          // Descargar e hidratar todos los clientes, tarjetas, deudas y abonos en el nuevo dispositivo
+          if (datos) {
+            if (datos.clientes && datos.clientes.length > 0) {
+              await db.clientes.bulkPut(datos.clientes);
+            }
+            if (datos.tarjetas && datos.tarjetas.length > 0) {
+              await db.tarjetas.bulkPut(datos.tarjetas);
+            }
+            if (datos.categorias && datos.categorias.length > 0) {
+              await db.categorias_deuda.bulkPut(datos.categorias);
+            }
+            if (datos.deudas && datos.deudas.length > 0) {
+              await db.deudas.bulkPut(datos.deudas);
+            }
+            if (datos.pagos && datos.pagos.length > 0) {
+              await db.pagos.bulkPut(datos.pagos);
+            }
+          }
+
+          setUsuarioActual(usuario);
+          localStorage.setItem(SESSION_STORAGE_KEY, String(usuario.id));
+          return { success: true };
+        } else if (respuesta.status === 401 || respuesta.status === 404) {
+          const errData = await respuesta.json().catch(() => ({}));
+          return { success: false, error: errData.error || 'Credenciales incorrectas.' };
+        }
+      } catch (err) {
+        console.warn('Fallo de red con la API de Neon, intentando fallback local...', err);
+      }
+    }
+
+    // 2. Fallback local en IndexedDB (si no hay internet o está en el mismo dispositivo offline)
     const usuarios = await db.usuarios.toArray();
     const usuarioEncontrado = usuarios.find(
       (u) =>
@@ -102,7 +150,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'La contraseña debe tener al menos 4 caracteres.' };
     }
 
-    // Verificar unicidad de usuario y correo
+    // 1. Intentar registrar en Neon PostgreSQL en la nube para disponibilidad multi-dispositivo
+    if (navigator.onLine) {
+      try {
+        const respuesta = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nombre, apellido, usuario, correo, contrasena }),
+        });
+
+        if (respuesta.ok) {
+          const resultado = await respuesta.json();
+          const usuarioServidor: Usuario = {
+            id: resultado.usuario.id,
+            nombre,
+            apellido,
+            usuario,
+            correo,
+            contrasena,
+            fecha_creacion: resultado.usuario.fecha_creacion,
+          };
+
+          await db.usuarios.put(usuarioServidor);
+          await inicializarCategoriasPorDefecto(usuarioServidor.id);
+
+          setUsuarioActual(usuarioServidor);
+          localStorage.setItem(SESSION_STORAGE_KEY, String(usuarioServidor.id));
+          return { success: true };
+        } else if (respuesta.status === 409) {
+          const errData = await respuesta.json().catch(() => ({}));
+          return { success: false, error: errData.error || 'El usuario o correo ya existe.' };
+        }
+      } catch (err) {
+        console.warn('Fallo de red con la API de Neon al registrar, guardando localmente...', err);
+      }
+    }
+
+    // 2. Fallback local si no hay conexión en ese instante
     const existentes = await db.usuarios.toArray();
     const yaExisteUsuario = existentes.some((u) => u.usuario && u.usuario.toLowerCase() === usuario);
     if (yaExisteUsuario) {
@@ -126,6 +210,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const id = await db.usuarios.add(nuevoUsuario);
     const usuarioGuardado = { ...nuevoUsuario, id: Number(id) };
 
+    await inicializarCategoriasPorDefecto(usuarioGuardado.id);
     setUsuarioActual(usuarioGuardado);
     localStorage.setItem(SESSION_STORAGE_KEY, String(id));
 
@@ -146,6 +231,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'La nueva contraseña debe tener al menos 4 caracteres.' };
     }
 
+    // 1. Actualizar en Neon PostgreSQL si hay internet
+    if (navigator.onLine) {
+      try {
+        const respuesta = await fetch('/api/auth/recover', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ correo, nombre, apellido, nuevaContrasena }),
+        });
+
+        if (respuesta.ok) {
+          const usuarios = await db.usuarios.toArray();
+          const match = usuarios.find((u) => u.correo && u.correo.toLowerCase() === correo);
+          if (match && match.id) {
+            await db.usuarios.update(match.id, { contrasena: nuevaContrasena });
+          }
+          return { success: true };
+        } else if (respuesta.status === 404) {
+          const errData = await respuesta.json().catch(() => ({}));
+          return { success: false, error: errData.error || 'No coinciden los datos registrados.' };
+        }
+      } catch (err) {
+        console.warn('Fallo de red al recuperar contraseña en Neon, intentando local...', err);
+      }
+    }
+
+    // 2. Fallback local
     const usuarios = await db.usuarios.toArray();
     const match = usuarios.find(
       (u) =>
@@ -164,7 +275,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     await db.usuarios.update(match.id, { contrasena: nuevaContrasena });
-
     return { success: true };
   };
 
