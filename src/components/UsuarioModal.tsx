@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, User, Lock, KeyRound } from 'lucide-react';
+import { X, User, Lock, KeyRound, Mail } from 'lucide-react';
 import { db } from '../db';
 import { Usuario } from '../types';
 
@@ -12,6 +12,9 @@ interface Props {
 
 export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }: Props) {
   const [nombre, setNombre] = useState('');
+  const [apellido, setApellido] = useState('');
+  const [usuario, setUsuario] = useState('');
+  const [correo, setCorreo] = useState('');
   const [contrasena, setContrasena] = useState('');
   const [confirmarContrasena, setConfirmarContrasena] = useState('');
   const [error, setError] = useState('');
@@ -22,10 +25,16 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
   useEffect(() => {
     if (usuarioActual) {
       setNombre(usuarioActual.nombre || '');
+      setApellido(usuarioActual.apellido || '');
+      setUsuario(usuarioActual.usuario || '');
+      setCorreo(usuarioActual.correo || '');
       setContrasena(usuarioActual.contrasena || '');
       setConfirmarContrasena(usuarioActual.contrasena || '');
     } else {
       setNombre('');
+      setApellido('');
+      setUsuario('');
+      setCorreo('');
       setContrasena('');
       setConfirmarContrasena('');
     }
@@ -38,8 +47,13 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
     e.preventDefault();
     setError('');
 
-    if (!nombre.trim()) {
-      setError('Por favor ingresa un nombre.');
+    if (!nombre.trim() || !apellido.trim()) {
+      setError('Por favor ingresa nombre y apellido.');
+      return;
+    }
+
+    if (!usuario.trim() || !correo.trim()) {
+      setError('Por favor ingresa usuario y correo.');
       return;
     }
 
@@ -58,11 +72,17 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
       if (esEdicion && usuarioActual?.id) {
         await db.usuarios.update(usuarioActual.id, {
           nombre: nombre.trim(),
+          apellido: apellido.trim(),
+          usuario: usuario.trim().toLowerCase(),
+          correo: correo.trim().toLowerCase(),
           contrasena,
         });
       } else {
         await db.usuarios.add({
           nombre: nombre.trim(),
+          apellido: apellido.trim(),
+          usuario: usuario.trim().toLowerCase(),
+          correo: correo.trim().toLowerCase(),
           contrasena,
           fecha_creacion: new Date().toISOString(),
         });
@@ -103,49 +123,91 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div>
-            <label className="block text-xs font-semibold text-primary mb-1">Nombre Completo *</label>
-            <div className="relative">
-              <User className="w-4 h-4 absolute left-3 top-2.5 text-muted" />
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">Nombre *</label>
               <input
                 type="text"
                 required
                 value={nombre}
                 onChange={(e) => setNombre(e.target.value)}
-                placeholder="Ej. Juan Pérez"
-                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+                placeholder="Nombre"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">Apellido *</label>
+              <input
+                type="text"
+                required
+                value={apellido}
+                onChange={(e) => setApellido(e.target.value)}
+                placeholder="Apellido"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-primary mb-1">Contraseña *</label>
+            <label className="block text-xs font-semibold text-primary mb-1">Usuario *</label>
             <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3 top-2.5 text-muted" />
+              <User className="w-4 h-4 absolute left-3 top-2.5 text-muted" />
               <input
-                type="password"
+                type="text"
                 required
-                value={contrasena}
-                onChange={(e) => setContrasena(e.target.value)}
-                placeholder="••••••••"
-                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary"
+                value={usuario}
+                onChange={(e) => setUsuario(e.target.value.replace(/\s+/g, ''))}
+                placeholder="usuario"
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium lowercase"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-primary mb-1">Confirmar Contraseña *</label>
+            <label className="block text-xs font-semibold text-primary mb-1">Correo *</label>
             <div className="relative">
-              <KeyRound className="w-4 h-4 absolute left-3 top-2.5 text-muted" />
+              <Mail className="w-4 h-4 absolute left-3 top-2.5 text-muted" />
               <input
-                type="password"
+                type="email"
                 required
-                value={confirmarContrasena}
-                onChange={(e) => setConfirmarContrasena(e.target.value)}
-                placeholder="••••••••"
-                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary"
+                value={correo}
+                onChange={(e) => setCorreo(e.target.value)}
+                placeholder="tu@correo.com"
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">Contraseña *</label>
+              <div className="relative">
+                <Lock className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted" />
+                <input
+                  type="password"
+                  required
+                  value={contrasena}
+                  onChange={(e) => setContrasena(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pl-8 pr-2 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">Confirmar *</label>
+              <div className="relative">
+                <KeyRound className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted" />
+                <input
+                  type="password"
+                  required
+                  value={confirmarContrasena}
+                  onChange={(e) => setConfirmarContrasena(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pl-8 pr-2 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
             </div>
           </div>
 
