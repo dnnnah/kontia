@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CreditCard, Plus, Trash2, Calendar, AlertTriangle } from 'lucide-react';
+import { CreditCard, Plus, Trash2, Calendar, AlertTriangle, Pencil } from 'lucide-react';
 import { db } from '../db';
+import { Tarjeta } from '../types';
 import { formatearMoneda } from '../utils/calculations';
 import { calcularCicloTarjeta } from '../utils/cardBilling';
 import TarjetaModal from '../components/TarjetaModal';
@@ -11,10 +12,16 @@ export default function TarjetasView() {
   const tarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
   const deudas = useLiveQuery(() => db.deudas.toArray(), []) || [];
   const [modalOpen, setModalOpen] = useState(false);
+  const [tarjetaParaEditar, setTarjetaParaEditar] = useState<Tarjeta | null>(null);
 
   async function handleEliminar(id?: number) {
     if (!id || !confirm('¿Deseas eliminar esta tarjeta? Las deudas asociadas permanecerán registradas.')) return;
     await db.tarjetas.delete(id);
+  }
+
+  function handleAbrirEditar(t: Tarjeta) {
+    setTarjetaParaEditar(t);
+    setModalOpen(true);
   }
 
   return (
@@ -27,7 +34,10 @@ export default function TarjetasView() {
 
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={() => {
+            setTarjetaParaEditar(null);
+            setModalOpen(true);
+          }}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-slate-800 transition shadow-xs"
         >
           <Plus className="w-4 h-4" /> Nueva Tarjeta
@@ -40,8 +50,11 @@ export default function TarjetasView() {
           <p className="text-sm font-semibold text-primary">No tienes tarjetas registradas</p>
           <p className="text-xs text-muted mt-1">Registra tus tarjetas de BBVA, Nu, Santander, Citibanamex u otros bancos para asociar deudas.</p>
           <button
-            onClick={() => setModalOpen(true)}
-            className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-primary bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition"
+            onClick={() => {
+              setTarjetaParaEditar(null);
+              setModalOpen(true);
+            }}
+            className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-primary bg-slate-100 hover:bg-slate-200 px-3.5 py-2 rounded-xl transition"
           >
             + Registrar mi primera tarjeta
           </button>
@@ -88,7 +101,15 @@ export default function TarjetasView() {
                     </div>
                   )}
 
-                  <div className="pt-2 border-t border-slate-100 flex justify-end">
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => handleAbrirEditar(t)}
+                      className="inline-flex items-center gap-1 text-[11px] text-primary hover:text-slate-800 transition font-bold"
+                    >
+                      <Pencil className="w-3 h-3" /> Editar
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => handleEliminar(t.id)}
@@ -104,7 +125,14 @@ export default function TarjetasView() {
         </div>
       )}
 
-      <TarjetaModal isOpen={modalOpen} onClose={() => setModalOpen(false)} />
+      <TarjetaModal
+        isOpen={modalOpen}
+        tarjetaParaEditar={tarjetaParaEditar}
+        onClose={() => {
+          setModalOpen(false);
+          setTarjetaParaEditar(null);
+        }}
+      />
     </div>
   );
 }

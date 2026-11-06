@@ -1,17 +1,23 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { X, CreditCard } from 'lucide-react';
 import { db } from '../db';
-import { TipoTarjeta, RedPago, BancoId } from '../types';
+import { TipoTarjeta, RedPago, BancoId, Tarjeta } from '../types';
 import { BANCOS_MEXICO } from '../utils/cardThemes';
 import VisualCreditCard from './VisualCreditCard';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
+  tarjetaParaEditar?: Tarjeta | null;
   onSuccess?: () => void;
 }
 
-export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
+export default function TarjetaModal({
+  isOpen,
+  onClose,
+  tarjetaParaEditar,
+  onSuccess,
+}: Props) {
   const [bancoId, setBancoId] = useState<BancoId>('nu');
   const [nombreBanco, setNombreBanco] = useState('Nu México');
   const [aliasTarjeta, setAliasTarjeta] = useState('');
@@ -21,6 +27,30 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
   const [diaCorte, setDiaCorte] = useState<string>('15');
   const [diaLimitePago, setDiaLimitePago] = useState<string>('5');
   const [cargando, setCargando] = useState(false);
+
+  const esEdicion = Boolean(tarjetaParaEditar && tarjetaParaEditar.id);
+
+  useEffect(() => {
+    if (tarjetaParaEditar) {
+      setBancoId(tarjetaParaEditar.banco_id || 'otro');
+      setNombreBanco(tarjetaParaEditar.nombre_banco || 'Otro Banco');
+      setAliasTarjeta(tarjetaParaEditar.alias_tarjeta || '');
+      setRedPago(tarjetaParaEditar.red_pago || 'mastercard');
+      setUltimosDigitos(tarjetaParaEditar.ultimos_digitos || '');
+      setTipoTarjeta(tarjetaParaEditar.tipo_tarjeta || 'credito');
+      setDiaCorte(tarjetaParaEditar.dia_corte ? String(tarjetaParaEditar.dia_corte) : '15');
+      setDiaLimitePago(tarjetaParaEditar.dia_limite_pago ? String(tarjetaParaEditar.dia_limite_pago) : '5');
+    } else {
+      setBancoId('nu');
+      setNombreBanco('Nu México');
+      setAliasTarjeta('');
+      setRedPago('mastercard');
+      setUltimosDigitos('');
+      setTipoTarjeta('credito');
+      setDiaCorte('15');
+      setDiaLimitePago('5');
+    }
+  }, [tarjetaParaEditar, isOpen]);
 
   if (!isOpen) return null;
 
@@ -36,17 +66,30 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
 
     setCargando(true);
     try {
-      await db.tarjetas.add({
-        nombre_banco: nombreBanco.trim(),
-        banco_id: bancoId,
-        alias_tarjeta: aliasTarjeta.trim(),
-        tipo_tarjeta: tipoTarjeta,
-        red_pago: redPago,
-        ultimos_digitos: ultimosDigitos.trim() || undefined,
-        dia_corte: diaCorte ? parseInt(diaCorte, 10) : undefined,
-        dia_limite_pago: diaLimitePago ? parseInt(diaLimitePago, 10) : undefined,
-        fecha_creacion: new Date().toISOString(),
-      });
+      if (esEdicion && tarjetaParaEditar?.id) {
+        await db.tarjetas.update(tarjetaParaEditar.id, {
+          nombre_banco: nombreBanco.trim(),
+          banco_id: bancoId,
+          alias_tarjeta: aliasTarjeta.trim(),
+          tipo_tarjeta: tipoTarjeta,
+          red_pago: redPago,
+          ultimos_digitos: ultimosDigitos.trim() || undefined,
+          dia_corte: diaCorte ? parseInt(diaCorte, 10) : undefined,
+          dia_limite_pago: diaLimitePago ? parseInt(diaLimitePago, 10) : undefined,
+        });
+      } else {
+        await db.tarjetas.add({
+          nombre_banco: nombreBanco.trim(),
+          banco_id: bancoId,
+          alias_tarjeta: aliasTarjeta.trim(),
+          tipo_tarjeta: tipoTarjeta,
+          red_pago: redPago,
+          ultimos_digitos: ultimosDigitos.trim() || undefined,
+          dia_corte: diaCorte ? parseInt(diaCorte, 10) : undefined,
+          dia_limite_pago: diaLimitePago ? parseInt(diaLimitePago, 10) : undefined,
+          fecha_creacion: new Date().toISOString(),
+        });
+      }
       setAliasTarjeta('');
       setUltimosDigitos('');
       onClose();
@@ -66,7 +109,9 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
               <CreditCard className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm sm:text-base font-bold text-primary leading-tight">Configurar Tarjeta</h3>
+              <h3 className="text-sm sm:text-base font-bold text-primary leading-tight">
+                {esEdicion ? 'Editar Tarjeta' : 'Configurar Tarjeta'}
+              </h3>
               <p className="text-[11px] text-muted">Bancos de México, colores y ciclo de facturación</p>
             </div>
           </div>
@@ -234,7 +279,7 @@ export default function TarjetaModal({ isOpen, onClose, onSuccess }: Props) {
             disabled={cargando}
             className="px-5 py-2 text-xs font-bold rounded-xl bg-primary text-white hover:bg-slate-800 transition disabled:opacity-50 shadow-xs"
           >
-            {cargando ? 'Guardando...' : 'Guardar Tarjeta'}
+            {cargando ? 'Guardando...' : esEdicion ? 'Actualizar Tarjeta' : 'Guardar Tarjeta'}
           </button>
         </div>
       </div>
