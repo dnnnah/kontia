@@ -6,9 +6,17 @@
 CREATE TABLE IF NOT EXISTS usuarios (
     id SERIAL PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL,
+    apellido VARCHAR(100) NOT NULL DEFAULT '',
+    usuario VARCHAR(50) UNIQUE NOT NULL,
+    correo VARCHAR(150) UNIQUE NOT NULL,
     contrasena_hash VARCHAR(255) NOT NULL,
     fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Si la tabla usuarios ya fue creada previamente, añadir las columnas nuevas:
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS apellido VARCHAR(100) DEFAULT '';
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS usuario VARCHAR(50);
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo VARCHAR(150);
 
 -- 2. Tabla de Tarjetas de Crédito / Débito Bancarias
 CREATE TABLE IF NOT EXISTS tarjetas (
@@ -30,6 +38,7 @@ CREATE TABLE IF NOT EXISTS clientes (
     usuario_id INT REFERENCES usuarios(id) ON DELETE CASCADE,
     nombre VARCHAR(150) NOT NULL,
     telefono VARCHAR(30),
+    tipo_deuda VARCHAR(50) DEFAULT 'Préstamo personal',
     tipo_cliente VARCHAR(50) DEFAULT 'amigo' CHECK (tipo_cliente IN ('amigo', 'familiar', 'negocio', 'otro')),
     token_compartir VARCHAR(64) UNIQUE NOT NULL,
     fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -69,6 +78,8 @@ CREATE TABLE IF NOT EXISTS pagos (
 
 -- Índices de Rendimiento para Consultas Rápidas
 CREATE INDEX IF NOT EXISTS idx_clientes_token ON clientes(token_compartir);
+CREATE INDEX IF NOT EXISTS idx_clientes_usuario ON clientes(usuario_id);
+CREATE INDEX IF NOT EXISTS idx_tarjetas_usuario ON tarjetas(usuario_id);
 CREATE INDEX IF NOT EXISTS idx_deudas_cliente ON deudas(cliente_id);
 CREATE INDEX IF NOT EXISTS idx_pagos_cliente ON pagos(cliente_id);
 CREATE INDEX IF NOT EXISTS idx_deudas_tarjeta ON deudas(tarjeta_id);
