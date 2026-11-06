@@ -12,10 +12,17 @@ import {
   CreditCard,
   MessageCircle,
   Pencil,
+  Banknote,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { db } from '../db';
 import { Cliente } from '../types';
-import { calcularSaldoCliente, calcularMetricasDashboard, formatearMoneda } from '../utils/calculations';
+import {
+  calcularSaldoCliente,
+  calcularMetricasDashboard,
+  formatearMoneda,
+  calcularDesgloseMetodosPago,
+} from '../utils/calculations';
 import { resolverTemaTarjeta } from '../utils/cardThemes';
 import { generarEnlaceWhatsApp } from '../utils/whatsapp';
 import { calcularCicloTarjeta } from '../utils/cardBilling';
@@ -46,6 +53,7 @@ export default function DashboardView() {
   const [copiadoId, setCopiadoId] = useState<number | null>(null);
 
   const metricas = calcularMetricasDashboard(clientes.length, deudas, pagos);
+  const desgloseMetodos = calcularDesgloseMetodosPago(pagos);
 
   const tarjetasAlerta = tarjetas
     .filter((t) => t.tipo_tarjeta === 'credito' && t.dia_corte)
@@ -132,6 +140,7 @@ export default function DashboardView() {
           </div>
         )}
 
+        {/* Tarjetas Métricas Clave */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
             <div className="flex items-center justify-between text-muted text-xs font-semibold">
@@ -165,6 +174,72 @@ export default function DashboardView() {
             <p className="text-2xl sm:text-3xl font-extrabold text-status-danger mt-3 tracking-tight">{formatearMoneda(metricas.adeudoPendienteGeneral)}</p>
             <p className="text-[11px] text-muted mt-0.5">Pendiente de pago</p>
           </div>
+        </div>
+
+        {/* Desglose de Abonos por Método de Pago: Efectivo vs Transferencia */}
+        <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <h3 className="text-xs font-bold text-primary uppercase tracking-wider">
+              Abonos por Método de Pago (Efectivo vs. Transferencia)
+            </h3>
+            <span className="text-[11px] text-muted">
+              Total recaudado: <span className="font-bold text-primary">{formatearMoneda(desgloseMetodos.totalGeneral)}</span>
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-status-success flex items-center justify-center shrink-0">
+                  <Banknote className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-emerald-800 block">Efectivo</span>
+                  <p className="text-base font-extrabold text-status-success leading-tight">
+                    {formatearMoneda(desgloseMetodos.efectivo.total)}
+                  </p>
+                </div>
+              </div>
+              <div className="text-right text-[11px]">
+                <span className="font-bold text-emerald-900 block">{desgloseMetodos.efectivo.porcentaje}%</span>
+                <span className="text-muted text-[10px]">{desgloseMetodos.efectivo.cantidad} abonos</span>
+              </div>
+            </div>
+
+            <div className="p-3 bg-blue-50/60 rounded-xl border border-blue-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+                  <ArrowLeftRight className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-blue-800 block">Transferencia SPEI</span>
+                  <p className="text-base font-extrabold text-blue-700 leading-tight">
+                    {formatearMoneda(desgloseMetodos.transferencia.total)}
+                  </p>
+                </div>
+              </div>
+              <div className="text-right text-[11px]">
+                <span className="font-bold text-blue-900 block">{desgloseMetodos.transferencia.porcentaje}%</span>
+                <span className="text-muted text-[10px]">{desgloseMetodos.transferencia.cantidad} abonos</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Barra de progreso comparativa */}
+          {desgloseMetodos.totalGeneral > 0 && (
+            <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden flex">
+              <div
+                style={{ width: `${desgloseMetodos.efectivo.porcentaje}%` }}
+                className="bg-emerald-500 h-full transition-all"
+                title={`Efectivo: ${desgloseMetodos.efectivo.porcentaje}%`}
+              />
+              <div
+                style={{ width: `${desgloseMetodos.transferencia.porcentaje}%` }}
+                className="bg-blue-600 h-full transition-all"
+                title={`Transferencia: ${desgloseMetodos.transferencia.porcentaje}%`}
+              />
+            </div>
+          )}
         </div>
       </section>
 

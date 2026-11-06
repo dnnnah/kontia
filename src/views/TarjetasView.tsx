@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CreditCard, Plus, Trash2, Calendar, AlertTriangle, Pencil } from 'lucide-react';
+import { CreditCard, Plus, Trash2, Calendar, AlertTriangle, Pencil, Wallet, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { db } from '../db';
 import { Tarjeta } from '../types';
-import { formatearMoneda } from '../utils/calculations';
+import { formatearMoneda, calcularResumenTarjeta } from '../utils/calculations';
 import { calcularCicloTarjeta } from '../utils/cardBilling';
 import TarjetaModal from '../components/TarjetaModal';
 import VisualCreditCard from '../components/VisualCreditCard';
@@ -11,8 +11,18 @@ import VisualCreditCard from '../components/VisualCreditCard';
 export default function TarjetasView() {
   const tarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
   const deudas = useLiveQuery(() => db.deudas.toArray(), []) || [];
+  const pagos = useLiveQuery(() => db.pagos.toArray(), []) || [];
   const [modalOpen, setModalOpen] = useState(false);
   const [tarjetaParaEditar, setTarjetaParaEditar] = useState<Tarjeta | null>(null);
+
+  // Resumen global de todas las tarjetas
+  const deudasEnTarjetas = deudas.filter((d) => Boolean(d.tarjeta_id));
+  const idsDeudasEnTarjetas = new Set(deudasEnTarjetas.map((d) => d.id));
+  const pagosEnTarjetas = pagos.filter((p) => p.deuda_id && idsDeudasEnTarjetas.has(p.deuda_id));
+
+  const totalDeudaTarjetas = deudasEnTarjetas.reduce((acc, d) => acc + (d.monto_total || 0), 0);
+  const totalPagadoTarjetas = pagosEnTarjetas.reduce((acc, p) => acc + (p.monto || 0), 0);
+  const saldoPendienteTarjetas = Math.max(0, totalDeudaTarjetas - totalPagadoTarjetas);
 
   async function handleEliminar(id?: number) {
     if (!id || !confirm('¿Deseas eliminar esta tarjeta? Las deudas asociadas permanecerán registradas.')) return;
@@ -29,7 +39,7 @@ export default function TarjetasView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-primary">Tarjetas Bancarias</h1>
-          <p className="text-xs text-muted">Control de cortes, fechas límite de pago y compras asignadas a terceros</p>
+          <p className="text-xs text-muted">Control de cortes, fechas límite de pago y registro financiero por tarjeta</p>
         </div>
 
         <button
@@ -43,6 +53,41 @@ export default function TarjetasView() {
           <Plus className="w-4 h-4" /> Nueva Tarjeta
         </button>
       </div>
+
+      {/* Resumen Global por Tarjeta */}
+      {tarjetas.length > 0 && (
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-card p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-medium text-muted block">Total Cargos en Tarjetas</span>
+              <p className="text-xl font-extrabold text-primary mt-1">{formatearMoneda(totalDeudaTarjetas)}</p>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-red-50 text-status-danger flex items-center justify-center">
+              <ArrowUpRight className="w-4 h-4" />
+            </div>
+          </div>
+
+          <div className="bg-card p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-medium text-muted block">Total Pagado a Tarjetas</span>
+              <p className="text-xl font-extrabold text-status-success mt-1">{formatearMoneda(totalPagadoTarjetas)}</p>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-status-success flex items-center justify-center">
+              <ArrowDownLeft className="w-4 h-4" />
+            </div>
+          </div>
+
+          <div className="bg-card p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-medium text-muted block">Saldo Pendiente en Tarjetas</span>
+              <p className="text-xl font-extrabold text-status-danger mt-1">{formatearMoneda(saldoPendienteTarjetas)}</p>
+            </div>
+            <div className="w-8 h-8 rounded-xl bg-amber-50 text-status-warning flex items-center justify-center">
+              <Wallet className="w-4 h-4" />
+            </div>
+          </div>
+        </section>
+      )}
 
       {tarjetas.length === 0 ? (
         <div className="bg-card rounded-2xl border border-slate-200/80 p-10 text-center text-muted shadow-xs">
@@ -62,8 +107,7 @@ export default function TarjetasView() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {tarjetas.map((t) => {
-            const deudasTarjeta = deudas.filter((d) => d.tarjeta_id === t.id);
-            const totalCargado = deudasTarjeta.reduce((acc, d) => acc + (d.monto_total || 0), 0);
+            const resumenTarjeta = calcularResumenTarjeta(deudas, pagos, t.id!);
             const esCredito = t.tipo_tarjeta === 'credito';
             const ciclo = esCredito && t.dia_corte ? calcularCicloTarjeta(t.dia_corte, t.dia_limite_pago) : null;
 
@@ -72,14 +116,31 @@ export default function TarjetasView() {
                 <VisualCreditCard tarjeta={t} />
 
                 <div className="bg-card rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted font-medium">Total compras asociadas:</span>
-                    <span className="font-bold text-primary text-sm">{formatearMoneda(totalCargado)}</span>
+                  {/* Desglose Financiero por Tarjeta: Total Deuda, Pagado y Pendiente */}
+                  <div className="grid grid-cols-3 gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200/60 text-center">
+                    <div>
+                      <span className="block text-[10px] text-muted font-medium">Deuda Total</span>
+                      <span className="text-xs font-bold text-primary block mt-0.5">
+                        {formatearMoneda(resumenTarjeta.totalDeuda)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-muted font-medium">Pagado</span>
+                      <span className="text-xs font-bold text-status-success block mt-0.5">
+                        {formatearMoneda(resumenTarjeta.totalPagado)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-muted font-medium">Pendiente</span>
+                      <span className="text-xs font-bold text-status-danger block mt-0.5">
+                        {formatearMoneda(resumenTarjeta.saldoPendiente)}
+                      </span>
+                    </div>
                   </div>
 
                   {ciclo && (
-                    <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-slate-100">
-                      <div className="flex items-start gap-1.5 text-[11px] bg-slate-50 p-2 rounded-xl border border-slate-200/50">
+                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+                      <div className="flex items-start gap-1.5 text-[11px] bg-slate-50/80 p-2 rounded-xl border border-slate-200/50">
                         <Calendar className="w-3.5 h-3.5 text-muted shrink-0 mt-0.5" />
                         <div>
                           <span className="text-muted block text-[10px] font-medium">Próximo Corte:</span>
@@ -89,7 +150,7 @@ export default function TarjetasView() {
                         </div>
                       </div>
 
-                      <div className="flex items-start gap-1.5 text-[11px] bg-slate-50 p-2 rounded-xl border border-slate-200/50">
+                      <div className="flex items-start gap-1.5 text-[11px] bg-slate-50/80 p-2 rounded-xl border border-slate-200/50">
                         <AlertTriangle className="w-3.5 h-3.5 text-muted shrink-0 mt-0.5" />
                         <div>
                           <span className="text-muted block text-[10px] font-medium">Límite Pago:</span>
