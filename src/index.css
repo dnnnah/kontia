@@ -14,11 +14,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* iOS Safe Area Utilities */
+/* iOS Safe Area Utilities con espacio holgado superior e inferior */
 .safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
 }
 
 .safe-top {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: max(env(safe-area-inset-top, 0px), 16px);
 }

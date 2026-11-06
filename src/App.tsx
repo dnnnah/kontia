@@ -1,32 +1,37 @@
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, CreditCard, User } from 'lucide-react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db, inicializarCategoriasPorDefecto } from './db';
+import { LayoutDashboard, CreditCard, User, LogOut } from 'lucide-react';
+import { inicializarCategoriasPorDefecto } from './db';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import DashboardView from './views/DashboardView';
 import ClienteDetalleView from './views/ClienteDetalleView';
 import PortalPublicoView from './views/PortalPublicoView';
 import TarjetasView from './views/TarjetasView';
-import UsuarioModal from './components/UsuarioModal';
+import AuthView from './views/AuthView';
 import PWAInstallPrompt from './components/PWAInstallPrompt';
 
 function Navbar() {
   const location = useLocation();
   const esPortal = location.pathname.startsWith('/portal');
-  const usuario = useLiveQuery(() => db.usuarios.toCollection().first(), []);
-  const [modalUsuarioOpen, setModalUsuarioOpen] = useState(false);
+  const { usuarioActual, cerrarSesion } = useAuth();
 
-  if (esPortal) return null;
+  if (esPortal || !usuarioActual) return null;
 
   const navLinks = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/tarjetas', label: 'Tarjetas', icon: CreditCard },
   ];
 
+  const handleCerrarSesion = () => {
+    if (window.confirm('¿Seguro que deseas cerrar tu sesión?')) {
+      cerrarSesion();
+    }
+  };
+
   return (
     <>
-      {/* Top Header para Escritorio con espacio superior holgado */}
-      <header className="bg-card/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 px-4 pt-5 pb-3.5 sm:px-8 sm:pt-6 sm:pb-4 safe-top shadow-2xs">
+      {/* Top Header para Escritorio y Móvil con espacio superior holgado (safe-top adaptado) */}
+      <header className="bg-card/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 px-4 pt-10 pb-4 sm:px-8 sm:pt-6 sm:pb-4 safe-top shadow-2xs">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group">
             <img
@@ -70,15 +75,24 @@ function Navbar() {
               })}
             </nav>
 
-            <button
-              type="button"
-              onClick={() => setModalUsuarioOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition text-xs font-semibold text-primary shadow-2xs"
-              title="Configurar usuario administrador"
-            >
-              <User className="w-3.5 h-3.5 text-primary" />
-              <span>{usuario ? usuario.nombre : 'Registrar Administrador'}</span>
-            </button>
+            <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+              <div
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-primary shadow-2xs"
+                title={`Usuario activo: @${usuarioActual.usuario || usuarioActual.nombre}`}
+              >
+                <User className="w-3.5 h-3.5 text-primary" />
+                <span>{usuarioActual.nombre} {usuarioActual.apellido || ''}</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCerrarSesion}
+                className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition"
+                title="Cerrar sesión"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -107,24 +121,19 @@ function Navbar() {
 
           <button
             type="button"
-            onClick={() => setModalUsuarioOpen(true)}
-            className="flex flex-col items-center py-1 text-[11px] text-muted hover:text-primary font-medium transition"
+            onClick={handleCerrarSesion}
+            className="flex flex-col items-center py-1 text-[11px] text-muted hover:text-red-600 font-medium transition"
+            title="Cerrar sesión"
           >
             <div className="p-1 rounded-lg">
-              <User className="w-5 h-5" />
+              <LogOut className="w-5 h-5" />
             </div>
             <span className="mt-0.5 truncate max-w-[80px]">
-              {usuario ? usuario.nombre : 'Usuario'}
+              Salir
             </span>
           </button>
         </div>
       </nav>
-
-      <UsuarioModal
-        isOpen={modalUsuarioOpen}
-        usuarioActual={usuario}
-        onClose={() => setModalUsuarioOpen(false)}
-      />
     </>
   );
 }
@@ -139,8 +148,48 @@ function Layout({ children }: { children: React.ReactNode }) {
       <main className={`max-w-6xl mx-auto w-full px-4 sm:px-8 pt-6 sm:pt-8 flex-1 ${!esPortal ? 'pb-28 sm:pb-12' : 'pb-8'}`}>
         {children}
       </main>
-      <PWAInstallPrompt />
+      {!esPortal && <PWAInstallPrompt />}
     </div>
+  );
+}
+
+function AppGate() {
+  const location = useLocation();
+  const esPortal = location.pathname.startsWith('/portal');
+  const { usuarioActual, cargando } = useAuth();
+
+  // El portal de clientes siempre es accesible públicamente sin inicio de sesión
+  if (esPortal) {
+    return (
+      <Routes>
+        <Route path="/portal/:token" element={<PortalPublicoView />} />
+      </Routes>
+    );
+  }
+
+  // Pantalla de carga mientras se restaura la sesión persistente de localStorage
+  if (cargando) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
+        <img src="/logo.svg" alt="kontia" className="w-12 h-12 rounded-xl animate-pulse mb-3" />
+        <p className="text-xs font-semibold text-muted">Iniciando kontia...</p>
+      </div>
+    );
+  }
+
+  // Si no hay usuario registrado o con sesión activa, el registro / login es obligatorio
+  if (!usuarioActual) {
+    return <AuthView />;
+  }
+
+  return (
+    <Layout>
+      <Routes>
+        <Route path="/" element={<DashboardView />} />
+        <Route path="/clientes/:id" element={<ClienteDetalleView />} />
+        <Route path="/tarjetas" element={<TarjetasView />} />
+      </Routes>
+    </Layout>
   );
 }
 
@@ -155,7 +204,6 @@ export default function App() {
       });
     };
 
-    // Intentar sincronización inicial
     sync();
 
     window.addEventListener('online', sync);
@@ -163,15 +211,10 @@ export default function App() {
   }, []);
 
   return (
-    <BrowserRouter>
-      <Layout>
-        <Routes>
-          <Route path="/" element={<DashboardView />} />
-          <Route path="/clientes/:id" element={<ClienteDetalleView />} />
-          <Route path="/tarjetas" element={<TarjetasView />} />
-          <Route path="/portal/:token" element={<PortalPublicoView />} />
-        </Routes>
-      </Layout>
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter>
+        <AppGate />
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
