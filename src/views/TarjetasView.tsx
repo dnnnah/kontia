@@ -112,10 +112,14 @@ export default function TarjetasView() {
             const ciclo = esCredito && t.dia_corte ? calcularCicloTarjeta(t.dia_corte, t.dia_limite_pago) : null;
 
             return (
-              <div key={t.id} className="space-y-2.5">
-                <VisualCreditCard tarjeta={t} />
+              <div
+                key={t.id}
+                onClick={() => handleAbrirEditar(t)}
+                className="space-y-2.5 cursor-pointer group"
+              >
+                <VisualCreditCard tarjeta={t} className="group-hover:scale-[1.01] transition duration-200" />
 
-                <div className="bg-card rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3 text-xs">
+                <div className="bg-card rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3 text-xs group-hover:border-slate-300 transition">
                   {/* Desglose Financiero por Tarjeta: Total Deuda, Pagado y Pendiente */}
                   <div className="grid grid-cols-3 gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200/60 text-center">
                     <div>
@@ -165,7 +169,10 @@ export default function TarjetasView() {
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
                     <button
                       type="button"
-                      onClick={() => handleAbrirEditar(t)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleAbrirEditar(t);
+                      }}
                       className="inline-flex items-center gap-1 text-[11px] text-primary hover:text-slate-800 transition font-bold"
                     >
                       <Pencil className="w-3 h-3" /> Editar
@@ -173,7 +180,10 @@ export default function TarjetasView() {
 
                     <button
                       type="button"
-                      onClick={() => handleEliminar(t.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleEliminar(t.id);
+                      }}
                       className="inline-flex items-center gap-1 text-[11px] text-muted hover:text-status-danger transition font-medium"
                     >
                       <Trash2 className="w-3 h-3" /> Eliminar

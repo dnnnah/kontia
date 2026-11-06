@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Users,
   ArrowUpRight,
@@ -33,6 +33,7 @@ import DashboardCharts from '../components/DashboardCharts';
 import ClientFilters from '../components/ClientFilters';
 
 export default function DashboardView() {
+  const navigate = useNavigate();
   const clientes = useLiveQuery(() => db.clientes.toArray(), []) || [];
   const deudas = useLiveQuery(() => db.deudas.toArray(), []) || [];
   const pagos = useLiveQuery(() => db.pagos.toArray(), []) || [];
@@ -140,7 +141,6 @@ export default function DashboardView() {
           </div>
         )}
 
-        {/* Tarjetas Métricas Clave */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
             <div className="flex items-center justify-between text-muted text-xs font-semibold">
@@ -176,7 +176,7 @@ export default function DashboardView() {
           </div>
         </div>
 
-        {/* Desglose de Abonos por Método de Pago: Efectivo vs Transferencia */}
+        {/* Desglose de Abonos por Método de Pago */}
         <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
             <h3 className="text-xs font-bold text-primary uppercase tracking-wider">
@@ -225,7 +225,6 @@ export default function DashboardView() {
             </div>
           </div>
 
-          {/* Barra de progreso comparativa */}
           {desgloseMetodos.totalGeneral > 0 && (
             <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden flex">
               <div
@@ -284,22 +283,34 @@ export default function DashboardView() {
               const whatsappUrl = generarEnlaceWhatsApp(c, c.resumen.saldoPendiente, portalUrl);
 
               return (
-                <div key={c.id} className="bg-card rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col justify-between hover:border-slate-400/60 hover:shadow-sm transition">
+                <div
+                  key={c.id}
+                  onClick={() => navigate(`/clientes/${c.id}`)}
+                  className="bg-card rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col justify-between hover:border-primary/50 hover:shadow-md cursor-pointer transition group"
+                >
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-1.5">
-                          <h3 className="text-sm font-bold text-primary leading-tight">{c.nombre}</h3>
+                          <h3 className="text-sm font-bold text-primary leading-tight group-hover:text-blue-700 transition">
+                            {c.nombre}
+                          </h3>
                           <button
                             type="button"
-                            onClick={() => { setClienteParaEditar(c); setModalClienteOpen(true); }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setClienteParaEditar(c);
+                              setModalClienteOpen(true);
+                            }}
                             title="Editar información del cliente"
                             className="text-muted hover:text-primary transition p-0.5 rounded hover:bg-slate-100"
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
                         </div>
-                        <span className="inline-block mt-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700">{tipoDeuda}</span>
+                        <span className="inline-block mt-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700">
+                          {tipoDeuda}
+                        </span>
                       </div>
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${c.resumen.estaSaldada ? 'bg-emerald-50 text-status-success border border-emerald-200/60' : 'bg-red-50 text-status-danger border border-red-200/60'}`}>
                         {c.resumen.estaSaldada ? 'Saldada' : 'Pendiente'}
@@ -333,7 +344,10 @@ export default function DashboardView() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => handleCopiarLink(c)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCopiarLink(c);
+                        }}
                         className="inline-flex items-center gap-1 text-xs text-muted hover:text-primary transition font-medium"
                         title="Copiar enlace del portal"
                       >
@@ -345,6 +359,7 @@ export default function DashboardView() {
                         href={whatsappUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
                         className="inline-flex items-center gap-1 text-xs text-emerald-600 hover:text-emerald-700 transition font-medium"
                         title="Enviar por WhatsApp"
                       >
@@ -356,12 +371,20 @@ export default function DashboardView() {
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => { setClienteSeleccionadoId(c.id || null); setModalPagoOpen(true); }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setClienteSeleccionadoId(c.id || null);
+                          setModalPagoOpen(true);
+                        }}
                         className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 transition"
                       >
                         Abonar
                       </button>
-                      <Link to={`/clientes/${c.id}`} className="px-3 py-1 text-xs font-semibold rounded-lg bg-primary text-white hover:bg-slate-800 transition">
+                      <Link
+                        to={`/clientes/${c.id}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="px-3 py-1 text-xs font-semibold rounded-lg bg-primary text-white hover:bg-slate-800 transition"
+                      >
                         Detalle
                       </Link>
                     </div>
