@@ -76,4 +76,67 @@ describe('kontia PWA App - Autenticación y Gate', () => {
     const enlacesTarjetas = screen.getAllByRole('link', { name: /tarjetas/i });
     expect(enlacesTarjetas.length).toBeGreaterThan(0);
   });
+
+  it('aísla métricas y no muestra deudas ni clientes de cuentas anteriores para un usuario nuevo', async () => {
+    // Usuario 1 previo con clientes, deudas y pagos
+    const usuario1Id = await db.usuarios.add({
+      nombre: 'Usuario Anterior',
+      apellido: 'Prueba',
+      usuario: 'ant_user',
+      correo: 'ant@kontia.app',
+      contrasena: '12345',
+      fecha_creacion: new Date().toISOString(),
+    });
+
+    const cliente1Id = await db.clientes.add({
+      usuario_id: usuario1Id,
+      nombre: 'Cliente Deuda Anterior',
+      telefono: '5511223344',
+      tipo_deuda: 'Préstamo personal',
+      token_compartir: 'token-ant-1',
+      fecha_creacion: new Date().toISOString(),
+    });
+
+    await db.deudas.add({
+      cliente_id: cliente1Id,
+      monto_total: 5000,
+      descripcion: 'Deuda anterior',
+      fecha_registro: '2026-11-01',
+      fecha_creacion: new Date().toISOString(),
+    });
+
+    await db.pagos.add({
+      cliente_id: cliente1Id,
+      monto: 2000,
+      metodo_pago: 'efectivo',
+      fecha_pago: '2026-11-02',
+      fecha_creacion: new Date().toISOString(),
+    });
+
+    // Usuario 2 nuevo sin clientes ni deudas
+    const usuario2Id = await db.usuarios.add({
+      nombre: 'Nuevo Usuario',
+      apellido: 'Limpio',
+      usuario: 'nuevo_user',
+      correo: 'nuevo@kontia.app',
+      contrasena: '12345',
+      fecha_creacion: new Date().toISOString(),
+    });
+
+    localStorage.setItem('kontia_active_user_id', String(usuario2Id));
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Nuevo Usuario/i)).toBeInTheDocument();
+      // Total de clientes debe ser 0
+      expect(screen.getByText('0')).toBeInTheDocument();
+      // Las métricas deben reflejar $0.00 y no la deuda de $5,000.00 del usuario anterior
+      const ceros = screen.getAllByText('$0.00');
+      expect(ceros.length).toBeGreaterThanOrEqual(3);
+    });
+
+    // No debe mostrar el cliente del usuario anterior
+    expect(screen.queryByText('Cliente Deuda Anterior')).not.toBeInTheDocument();
+  });
 });

@@ -45,3 +45,18 @@ export async function inicializarCategoriasPorDefecto(usuarioId?: number): Promi
     ]);
   }
 }
+
+/**
+ * Limpia todas las tablas operativas de la sesión local en Dexie (clientes, deudas, pagos, tarjetas, categorías)
+ * para evitar mezclar datos entre distintas cuentas en el mismo navegador o dispositivo.
+ */
+export async function limpiarDatosLocalesSesion(): Promise<void> {
+  await Promise.all([
+    db.clientes.clear(),
+    db.tarjetas.clear(),
+    db.categorias_deuda.clear(),
+    db.deudas.clear(),
+    db.pagos.clear(),
+  ]);
+}
+
