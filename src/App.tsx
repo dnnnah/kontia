@@ -1,15 +1,19 @@
-import { useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, CreditCard } from 'lucide-react';
-import { inicializarCategoriasPorDefecto } from './db';
+import { LayoutDashboard, CreditCard, User } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, inicializarCategoriasPorDefecto } from './db';
 import DashboardView from './views/DashboardView';
 import ClienteDetalleView from './views/ClienteDetalleView';
 import PortalPublicoView from './views/PortalPublicoView';
 import TarjetasView from './views/TarjetasView';
+import UsuarioModal from './components/UsuarioModal';
 
 function Navbar() {
   const location = useLocation();
   const esPortal = location.pathname.startsWith('/portal');
+  const usuario = useLiveQuery(() => db.usuarios.toCollection().first(), []);
+  const [modalUsuarioOpen, setModalUsuarioOpen] = useState(false);
 
   if (esPortal) return null;
 
@@ -20,8 +24,8 @@ function Navbar() {
 
   return (
     <>
-      {/* Top Header para Escritorio */}
-      <header className="bg-card/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 px-4 py-2.5 sm:px-6 safe-top shadow-2xs">
+      {/* Top Header para Escritorio con espacio superior holgado */}
+      <header className="bg-card/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 px-4 pt-5 pb-3.5 sm:px-8 sm:pt-6 sm:pb-4 safe-top shadow-2xs">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-slate-900 to-slate-800 text-white font-extrabold flex items-center justify-center text-sm shadow-xs group-hover:scale-105 transition">
@@ -40,33 +44,45 @@ function Navbar() {
             </div>
           </Link>
 
-          {/* Enlaces de escritorio */}
-          <nav className="hidden sm:flex items-center gap-2 bg-slate-100/80 p-1 rounded-xl border border-slate-200/60">
-            {navLinks.map((l) => {
-              const Icon = l.icon;
-              const activo = location.pathname === l.to;
-              return (
-                <Link
-                  key={l.to}
-                  to={l.to}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                    activo
-                      ? 'bg-white text-primary shadow-2xs'
-                      : 'text-muted hover:text-primary hover:bg-white/50'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span>{l.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
+          {/* Enlaces de escritorio y perfil de usuario */}
+          <div className="hidden sm:flex items-center gap-3">
+            <nav className="flex items-center gap-2 bg-slate-100/80 p-1 rounded-xl border border-slate-200/60">
+              {navLinks.map((l) => {
+                const Icon = l.icon;
+                const activo = location.pathname === l.to;
+                return (
+                  <Link
+                    key={l.to}
+                    to={l.to}
+                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      activo
+                        ? 'bg-white text-primary shadow-2xs'
+                        : 'text-muted hover:text-primary hover:bg-white/50'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{l.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <button
+              type="button"
+              onClick={() => setModalUsuarioOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition text-xs font-semibold text-primary shadow-2xs"
+              title="Configurar usuario administrador"
+            >
+              <User className="w-3.5 h-3.5 text-primary" />
+              <span>{usuario ? usuario.nombre : 'Registrar Administrador'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Menú de Navegación Inferior para Móviles (PWA Dock) */}
       <nav className="sm:hidden bg-card/95 backdrop-blur-md border-t border-slate-200/80 fixed bottom-0 left-0 right-0 z-40 safe-bottom shadow-lg">
-        <div className="grid grid-cols-2 px-6 py-2">
+        <div className="grid grid-cols-3 px-4 py-2">
           {navLinks.map((l) => {
             const Icon = l.icon;
             const activo = location.pathname === l.to;
@@ -85,8 +101,27 @@ function Navbar() {
               </Link>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => setModalUsuarioOpen(true)}
+            className="flex flex-col items-center py-1 text-[11px] text-muted hover:text-primary font-medium transition"
+          >
+            <div className="p-1 rounded-lg">
+              <User className="w-5 h-5" />
+            </div>
+            <span className="mt-0.5 truncate max-w-[80px]">
+              {usuario ? usuario.nombre : 'Usuario'}
+            </span>
+          </button>
         </div>
       </nav>
+
+      <UsuarioModal
+        isOpen={modalUsuarioOpen}
+        usuarioActual={usuario}
+        onClose={() => setModalUsuarioOpen(false)}
+      />
     </>
   );
 }
@@ -98,7 +133,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background text-primary flex flex-col justify-between antialiased">
       <Navbar />
-      <main className={`max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 flex-1 ${!esPortal ? 'pb-24 sm:pb-8' : ''}`}>
+      <main className={`max-w-6xl mx-auto w-full px-4 sm:px-8 pt-6 sm:pt-8 flex-1 ${!esPortal ? 'pb-28 sm:pb-12' : 'pb-8'}`}>
         {children}
       </main>
     </div>

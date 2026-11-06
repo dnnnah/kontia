@@ -23,6 +23,13 @@ export type BancoId =
   | 'hsbc'
   | 'otro';
 
+export interface Usuario {
+  id?: number;
+  nombre: string;
+  contrasena: string;
+  fecha_creacion: string;
+}
+
 export interface Cliente {
   id?: number;
   nombre: string;
@@ -67,6 +74,7 @@ export interface Deuda {
 export interface Pago {
   id?: number;
   cliente_id: number;
+  deuda_id?: number;
   monto: number;
   metodo_pago: MetodoPago;
   fecha_pago: string;
@@ -79,6 +87,24 @@ export interface ResumenFinancieroCliente {
   totalPagado: number;
   saldoPendiente: number;
   estaSaldada: boolean;
+}
+
+export interface ResumenTarjeta {
+  totalDeuda: number;
+  totalPagado: number;
+  saldoPendiente: number;
+}
+
+export interface MetricasDesgloseMetodo {
+  total: number;
+  cantidad: number;
+  porcentaje: number;
+}
+
+export interface DesgloseMetodosPago {
+  efectivo: MetricasDesgloseMetodo;
+  transferencia: MetricasDesgloseMetodo;
+  totalGeneral: number;
 }
 
 export interface MetricasDashboard {
