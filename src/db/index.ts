@@ -1,7 +1,8 @@
 import Dexie, { type Table } from 'dexie';
-import { Cliente, Tarjeta, CategoriaDeuda, Deuda, Pago } from '../types';
+import { Usuario, Cliente, Tarjeta, CategoriaDeuda, Deuda, Pago } from '../types';
 
 export class FinanzasControlDB extends Dexie {
+  usuarios!: Table<Usuario, number>;
   clientes!: Table<Cliente, number>;
   tarjetas!: Table<Tarjeta, number>;
   categorias_deuda!: Table<CategoriaDeuda, number>;
@@ -11,6 +12,7 @@ export class FinanzasControlDB extends Dexie {
   constructor() {
     super('FinanzasControlDB');
     this.version(1).stores({
+      usuarios: '++id, nombre',
       clientes: '++id, nombre, tipo_cliente, token_compartir, fecha_creacion',
       tarjetas: '++id, nombre_banco, tipo_tarjeta, alias_tarjeta, dia_corte, dia_limite_pago',
       categorias_deuda: '++id, nombre',
