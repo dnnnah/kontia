@@ -1,24 +1,60 @@
+import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ShieldCheck, Receipt, Banknote, Calendar, CreditCard } from 'lucide-react';
+import { ShieldCheck, Receipt, Banknote, Calendar, CreditCard, Loader2 } from 'lucide-react';
 import { db } from '../db';
 import { calcularSaldoCliente, formatearMoneda } from '../utils/calculations';
+
+interface PortalRemotoData {
+  cliente: {
+    id: number;
+    nombre: string;
+    telefono?: string;
+    tipo_cliente: string;
+  };
+  resumen: {
+    totalDeuda: number;
+    totalPagado: number;
+    saldoPendiente: number;
+    estaSaldada: boolean;
+  };
+  deudas: Array<{
+    id: number;
+    monto_total: number;
+    descripcion: string;
+    fecha_registro: string;
+    fecha_limite_pago?: string;
+    categoria_nombre?: string;
+    alias_tarjeta?: string;
+    nombre_banco?: string;
+  }>;
+  pagos: Array<{
+    id: number;
+    monto: number;
+    metodo_pago: 'efectivo' | 'transferencia';
+    fecha_pago: string;
+    descripcion?: string;
+    deuda_id?: number;
+    deuda_asociada_descripcion?: string;
+  }>;
+}
 
 export default function PortalPublicoView() {
   const { token } = useParams<{ token: string }>();
 
-  const cliente = useLiveQuery(
+  // 1. Intentar consulta local en Dexie (IndexedDB)
+  const clienteLocal = useLiveQuery(
     () => (token ? db.clientes.where('token_compartir').equals(token).first() : undefined),
     [token]
   );
 
-  const clienteId = cliente?.id;
-  const deudas = useLiveQuery(
+  const clienteId = clienteLocal?.id;
+  const deudasLocales = useLiveQuery(
     () => (clienteId ? db.deudas.where('cliente_id').equals(clienteId).toArray() : []),
     [clienteId]
   ) || [];
 
-  const pagos = useLiveQuery(
+  const pagosLocales = useLiveQuery(
     () => (clienteId ? db.pagos.where('cliente_id').equals(clienteId).toArray() : []),
     [clienteId]
   ) || [];
@@ -26,7 +62,57 @@ export default function PortalPublicoView() {
   const categorias = useLiveQuery(() => db.categorias_deuda.toArray(), []) || [];
   const tarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
 
-  if (!cliente) {
+  // 2. Consulta remota si no está en el dispositivo local (ej. el cliente abriendo en su móvil)
+  const [datosRemotos, setDatosRemotos] = useState<PortalRemotoData | null>(null);
+  const [cargandoRemoto, setCargandoRemoto] = useState(false);
+  const [errorRemoto, setErrorRemoto] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Si ya existe localmente en el dispositivo del administrador, no consultar a la API
+    if (clienteLocal || !token) return;
+
+    let cancelado = false;
+    setCargandoRemoto(true);
+    setErrorRemoto(null);
+
+    fetch(`/api/portal/${token}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error('No se encontró el estado de cuenta solicitado');
+        }
+        return res.json();
+      })
+      .then((data: PortalRemotoData) => {
+        if (!cancelado) {
+          setDatosRemotos(data);
+          setCargandoRemoto(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelado) {
+          setErrorRemoto(err instanceof Error ? err.message : 'Error al cargar cuenta');
+          setCargandoRemoto(false);
+        }
+      });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [token, clienteLocal]);
+
+  // Si está buscando en el servidor remoto
+  if (!clienteLocal && cargandoRemoto) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4 text-center">
+        <Loader2 className="w-8 h-8 text-primary animate-spin mb-3" />
+        <p className="text-sm font-semibold text-primary">Cargando estado de cuenta en tiempo real...</p>
+        <p className="text-xs text-muted mt-1">Conectando con el servidor seguro de kontia</p>
+      </div>
+    );
+  }
+
+  // Si no se encuentra ni local ni remotamente
+  if (!clienteLocal && !datosRemotos) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="bg-card max-w-md w-full p-8 rounded-2xl border border-border text-center shadow-sm">
@@ -35,19 +121,64 @@ export default function PortalPublicoView() {
           </div>
           <h1 className="text-base font-bold text-primary">Estado de Cuenta No Encontrado</h1>
           <p className="text-xs text-muted mt-2">
-            El enlace de consulta no es válido o la cuenta no existe. Por favor contacta a la persona que te compartió el portal.
+            {errorRemoto || 'El enlace de consulta no es válido o la cuenta no existe. Por favor contacta a la persona que te compartió el portal.'}
           </p>
         </div>
       </div>
     );
   }
 
-  const resumen = calcularSaldoCliente(deudas, pagos);
+  // Consolidar datos (usar local si existe, de lo contrario usar datos remotos)
+  const nombreCliente = clienteLocal ? clienteLocal.nombre : datosRemotos!.cliente.nombre;
+  const resumen = clienteLocal
+    ? calcularSaldoCliente(deudasLocales, pagosLocales)
+    : datosRemotos!.resumen;
 
-  const movimientos = [
-    ...deudas.map((d) => ({ ...d, tipoMov: 'deuda' as const, fecha: d.fecha_registro })),
-    ...pagos.map((p) => ({ ...p, tipoMov: 'pago' as const, fecha: p.fecha_pago })),
-  ].sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
+  const movimientos = clienteLocal
+    ? [
+        ...deudasLocales.map((d) => ({
+          ...d,
+          tipoMov: 'deuda' as const,
+          fecha: d.fecha_registro,
+          montoTotal: d.monto_total,
+          categoriaTexto: categorias.find((c) => c.id === d.categoria_id)?.nombre,
+          tarjetaTexto: tarjetas.find((t) => t.id === d.tarjeta_id)?.alias_tarjeta,
+          asociada: undefined,
+        })),
+        ...pagosLocales.map((p) => ({
+          ...p,
+          tipoMov: 'pago' as const,
+          fecha: p.fecha_pago,
+          montoTotal: p.monto,
+          categoriaTexto: undefined,
+          tarjetaTexto: undefined,
+          asociada: p.deuda_id ? deudasLocales.find((d) => d.id === p.deuda_id)?.descripcion : undefined,
+        })),
+      ].sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
+    : [
+        ...datosRemotos!.deudas.map((d) => ({
+          id: d.id,
+          tipoMov: 'deuda' as const,
+          fecha: d.fecha_registro,
+          descripcion: d.descripcion,
+          montoTotal: Number(d.monto_total),
+          categoriaTexto: d.categoria_nombre,
+          tarjetaTexto: d.alias_tarjeta,
+          metodo_pago: undefined,
+          asociada: undefined,
+        })),
+        ...datosRemotos!.pagos.map((p) => ({
+          id: p.id,
+          tipoMov: 'pago' as const,
+          fecha: p.fecha_pago,
+          descripcion: p.descripcion,
+          montoTotal: Number(p.monto),
+          categoriaTexto: undefined,
+          tarjetaTexto: undefined,
+          metodo_pago: p.metodo_pago,
+          asociada: p.deuda_asociada_descripcion,
+        })),
+      ].sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
 
   return (
     <div className="min-h-screen bg-background text-primary py-8 px-4 sm:px-6">
@@ -69,14 +200,16 @@ export default function PortalPublicoView() {
                 Transparencia Financiera
               </span>
             </div>
-            <h1 className="text-xl font-bold text-primary mt-2">Estado de Cuenta de {cliente.nombre}</h1>
+            <h1 className="text-xl font-bold text-primary mt-2">Estado de Cuenta de {nombreCliente}</h1>
             <p className="text-xs text-muted mt-0.5">Consulta en tiempo real (solo lectura)</p>
           </div>
 
           <div className="sm:text-right">
-            <span className={`inline-block px-3 py-1 rounded-full text-xs font-bold ${
-              resumen.estaSaldada ? 'bg-emerald-50 text-status-success' : 'bg-red-50 text-status-danger'
-            }`}>
+            <span
+              className={`inline-block px-3 py-1 rounded-full text-xs font-bold ${
+                resumen.estaSaldada ? 'bg-emerald-50 text-status-success' : 'bg-red-50 text-status-danger'
+              }`}
+            >
               {resumen.estaSaldada ? 'Cuenta Saldada' : 'Saldo Pendiente'}
             </span>
           </div>
@@ -85,9 +218,11 @@ export default function PortalPublicoView() {
         {/* Resumen Destacado */}
         <section className="bg-card rounded-2xl border border-border p-6 shadow-sm">
           <span className="text-xs font-semibold text-muted uppercase tracking-wider block">Saldo Actual Pendiente</span>
-          <p className={`text-3xl sm:text-4xl font-extrabold mt-1 ${
-            resumen.estaSaldada ? 'text-status-success' : 'text-status-danger'
-          }`}>
+          <p
+            className={`text-3xl sm:text-4xl font-extrabold mt-1 ${
+              resumen.estaSaldada ? 'text-status-success' : 'text-status-danger'
+            }`}
+          >
             {formatearMoneda(resumen.saldoPendiente)}
           </p>
 
@@ -113,30 +248,26 @@ export default function PortalPublicoView() {
             <div className="divide-y divide-border">
               {movimientos.map((m) => {
                 const esDeuda = m.tipoMov === 'deuda';
-                const categoria = esDeuda ? categorias.find((c) => c.id === (m as any).categoria_id)?.nombre : null;
-                const tarjeta = esDeuda ? tarjetas.find((t) => t.id === (m as any).tarjeta_id) : null;
-                const metodo = !esDeuda ? (m as any).metodo_pago : null;
-                const deudaAsociada = !esDeuda && (m as any).deuda_id
-                  ? deudas.find((d) => d.id === (m as any).deuda_id)
-                  : null;
 
                 return (
                   <div key={`${m.tipoMov}-${m.id}`} className="py-3.5 flex items-start justify-between gap-3 text-xs">
                     <div className="flex items-start gap-3">
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
-                        esDeuda ? 'bg-red-50 text-status-danger' : 'bg-emerald-50 text-status-success'
-                      }`}>
+                      <div
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                          esDeuda ? 'bg-red-50 text-status-danger' : 'bg-emerald-50 text-status-success'
+                        }`}
+                      >
                         {esDeuda ? <Receipt className="w-4 h-4" /> : <Banknote className="w-4 h-4" />}
                       </div>
 
                       <div>
                         <div className="flex items-center gap-2">
                           <p className="font-bold text-primary">
-                            {esDeuda ? (m as any).descripcion : `Abono (${metodo})`}
+                            {esDeuda ? m.descripcion : `Abono (${m.metodo_pago || 'registrado'})`}
                           </p>
-                          {deudaAsociada && (
+                          {m.asociada && (
                             <span className="bg-emerald-50 text-status-success font-bold px-1.5 py-0.5 rounded text-[10px] border border-emerald-200/60">
-                              Abono a: {deudaAsociada.descripcion}
+                              Abono a: {m.asociada}
                             </span>
                           )}
                         </div>
@@ -145,20 +276,23 @@ export default function PortalPublicoView() {
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3 h-3" /> {m.fecha}
                           </span>
-                          {categoria && <span className="bg-slate-100 px-1.5 py-0.5 rounded">{categoria}</span>}
-                          {tarjeta && (
+                          {m.categoriaTexto && (
+                            <span className="bg-slate-100 px-1.5 py-0.5 rounded">{m.categoriaTexto}</span>
+                          )}
+                          {m.tarjetaTexto && (
                             <span className="flex items-center gap-1 bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
-                              <CreditCard className="w-3 h-3" /> {tarjeta.alias_tarjeta}
+                              <CreditCard className="w-3 h-3" /> {m.tarjetaTexto}
                             </span>
                           )}
-                          {!esDeuda && (m as any).descripcion && !deudaAsociada && <span>• {(m as any).descripcion}</span>}
+                          {!esDeuda && m.descripcion && !m.asociada && <span>• {m.descripcion}</span>}
                         </div>
                       </div>
                     </div>
 
                     <div className="text-right shrink-0">
                       <span className={`font-bold text-sm ${esDeuda ? 'text-status-danger' : 'text-status-success'}`}>
-                        {esDeuda ? '+' : '-'}{formatearMoneda(esDeuda ? (m as any).monto_total : (m as any).monto)}
+                        {esDeuda ? '+' : '-'}
+                        {formatearMoneda(m.montoTotal)}
                       </span>
                     </div>
                   </div>
