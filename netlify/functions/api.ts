@@ -609,6 +609,43 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       return respuestaJSON(200, { success: true, mensaje: 'Cliente eliminado correctamente en Neon' });
     }
 
+    // 6. Eliminar cuenta de usuario completa: DELETE /api/usuarios/:id o DELETE /api/auth/account
+    if (
+      (recurso === 'usuarios' && subrecurso && event.httpMethod === 'DELETE') ||
+      (recurso === 'auth' && subrecurso === 'account' && event.httpMethod === 'DELETE')
+    ) {
+      if (!isDbConfigured()) {
+        return respuestaJSON(503, { error: 'Base de datos no configurada.' });
+      }
+      const sql = getDb();
+      await ensureDatabaseSchema(sql);
+
+      let usuarioIdNum = subrecurso && subrecurso !== 'account' ? Number(subrecurso) : 0;
+      if (!usuarioIdNum && event.body) {
+        try {
+          const body = JSON.parse(event.body);
+          usuarioIdNum = Number(body.usuarioId || body.id);
+        } catch {}
+      }
+
+      if (!usuarioIdNum) {
+        return respuestaJSON(400, { error: 'ID de usuario no especificado para eliminar cuenta.' });
+      }
+
+      // Borrado en cascada de todos los datos asociados en Neon PostgreSQL
+      await sql`DELETE FROM pagos WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioIdNum})`;
+      await sql`DELETE FROM deudas WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioIdNum})`;
+      await sql`DELETE FROM clientes WHERE usuario_id = ${usuarioIdNum}`;
+      await sql`DELETE FROM tarjetas WHERE usuario_id = ${usuarioIdNum}`;
+      await sql`DELETE FROM categorias_deuda WHERE usuario_id = ${usuarioIdNum}`;
+      await sql`DELETE FROM usuarios WHERE id = ${usuarioIdNum}`;
+
+      return respuestaJSON(200, {
+        success: true,
+        mensaje: 'Cuenta y todos sus datos asociados eliminados permanentemente de Neon PostgreSQL.',
+      });
+    }
+
     return respuestaJSON(404, { error: `Ruta no encontrada: ${event.httpMethod} ${event.path}` });
   } catch (error) {
     return respuestaJSON(500, {

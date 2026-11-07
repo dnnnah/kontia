@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, CreditCard, User, LogOut } from 'lucide-react';
 import { inicializarCategoriasPorDefecto } from './db';
@@ -9,11 +9,13 @@ import PortalPublicoView from './views/PortalPublicoView';
 import TarjetasView from './views/TarjetasView';
 import AuthView from './views/AuthView';
 import PWAInstallPrompt from './components/PWAInstallPrompt';
+import UsuarioModal from './components/UsuarioModal';
 
 function Navbar() {
   const location = useLocation();
   const esPortal = location.pathname.startsWith('/portal');
   const { usuarioActual, cerrarSesion } = useAuth();
+  const [modalUsuarioOpen, setModalUsuarioOpen] = useState(false);
 
   if (esPortal || !usuarioActual) return null;
 
@@ -76,23 +78,45 @@ function Navbar() {
             </nav>
 
             <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-              <div
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-primary shadow-2xs"
-                title={`Usuario activo: @${usuarioActual.usuario || usuarioActual.nombre}`}
+              <button
+                type="button"
+                onClick={() => setModalUsuarioOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-primary hover:border-slate-300 transition shadow-2xs cursor-pointer"
+                title={`Configurar cuenta: @${usuarioActual.usuario || usuarioActual.nombre}`}
               >
                 <User className="w-3.5 h-3.5 text-primary" />
                 <span>{usuarioActual.nombre} {usuarioActual.apellido || ''}</span>
-              </div>
+              </button>
 
               <button
                 type="button"
                 onClick={handleCerrarSesion}
-                className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition"
+                className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition cursor-pointer"
                 title="Cerrar sesión"
               >
                 <LogOut className="w-4 h-4" />
               </button>
             </div>
+          </div>
+
+          {/* Botones móviles en la cabecera superior */}
+          <div className="flex sm:hidden items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setModalUsuarioOpen(true)}
+              className="p-1.5 text-slate-700 hover:text-primary rounded-lg hover:bg-slate-100 transition"
+              title="Mi cuenta"
+            >
+              <User className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleCerrarSesion}
+              className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition"
+              title="Cerrar sesión"
+            >
+              <LogOut className="w-5 h-5" />
+            </button>
           </div>
         </div>
       </header>
@@ -121,19 +145,25 @@ function Navbar() {
 
           <button
             type="button"
-            onClick={handleCerrarSesion}
-            className="flex flex-col items-center py-1 text-[11px] text-muted hover:text-red-600 font-medium transition"
-            title="Cerrar sesión"
+            onClick={() => setModalUsuarioOpen(true)}
+            className="flex flex-col items-center py-1 text-[11px] text-muted hover:text-primary font-medium transition"
+            title="Mi cuenta"
           >
             <div className="p-1 rounded-lg">
-              <LogOut className="w-5 h-5" />
+              <User className="w-5 h-5" />
             </div>
             <span className="mt-0.5 truncate max-w-[80px]">
-              Salir
+              Cuenta
             </span>
           </button>
         </div>
       </nav>
+
+      <UsuarioModal
+        isOpen={modalUsuarioOpen}
+        onClose={() => setModalUsuarioOpen(false)}
+        usuarioActual={usuarioActual}
+      />
     </>
   );
 }

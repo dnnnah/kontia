@@ -195,3 +195,36 @@ export async function eliminarClienteCompleto(clienteId: number): Promise<void> 
     }
   }
 }
+
+/**
+ * Elimina una cuenta de usuario por completo:
+ * 1. Borra en cascada deudas y pagos de sus clientes, clientes, tarjetas, categorías y el usuario en Dexie.
+ * 2. Limpia los datos de la sesión local en el dispositivo.
+ * 3. Notifica a Neon PostgreSQL (/api/usuarios/:id) para borrar permanentemente todos sus registros en la nube.
+ */
+export async function eliminarCuentaCompleta(usuarioId: number): Promise<void> {
+  const clientes = await db.clientes.where('usuario_id').equals(usuarioId).toArray();
+  for (const c of clientes) {
+    if (c.id) {
+      await db.deudas.where('cliente_id').equals(c.id).delete();
+      await db.pagos.where('cliente_id').equals(c.id).delete();
+    }
+  }
+
+  await db.clientes.where('usuario_id').equals(usuarioId).delete();
+  await db.tarjetas.where('usuario_id').equals(usuarioId).delete();
+  await db.categorias_deuda.where('usuario_id').equals(usuarioId).delete();
+  await db.usuarios.delete(usuarioId);
+
+  const { limpiarDatosLocalesSesion } = await import('../db');
+  await limpiarDatosLocalesSesion();
+  localStorage.removeItem(SESSION_STORAGE_KEY);
+
+  if (navigator.onLine) {
+    try {
+      await fetch(`/api/usuarios/${usuarioId}`, { method: 'DELETE' });
+    } catch (err) {
+      console.warn('Error al eliminar cuenta en la nube de Neon:', err);
+    }
+  }
+}

@@ -25,6 +25,7 @@ interface AuthContextType {
   registrarse: (datos: RegisterData) => Promise<{ success: boolean; error?: string }>;
   recuperarContrasena: (datos: RecoverData) => Promise<{ success: boolean; error?: string }>;
   cerrarSesion: () => void;
+  eliminarCuenta: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -285,6 +286,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem(SESSION_STORAGE_KEY);
   };
 
+  const eliminarCuenta = async () => {
+    if (usuarioActual?.id) {
+      const { eliminarCuentaCompleta } = await import('../services/syncService');
+      await eliminarCuentaCompleta(usuarioActual.id);
+    } else {
+      await limpiarDatosLocalesSesion();
+    }
+    setUsuarioActual(null);
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -294,6 +306,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         registrarse,
         recuperarContrasena,
         cerrarSesion,
+        eliminarCuenta,
       }}
     >
       {children}
