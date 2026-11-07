@@ -7,10 +7,18 @@ export interface SyncResult {
 }
 
 const SESSION_STORAGE_KEY = 'kontia_active_user_id';
+export const AUTH_TOKEN_KEY = 'kontia_auth_token';
+
+/**
+ * Obtiene el token de sesión criptográfico almacenado en el navegador
+ */
+export function obtenerTokenAutenticacion(): string | null {
+  return localStorage.getItem(AUTH_TOKEN_KEY);
+}
 
 /**
  * Sincroniza los registros locales de Dexie (IndexedDB) con la base de datos en Neon PostgreSQL
- * mediante la función serverless de Netlify (/api/sync).
+ * mediante la función serverless de Netlify (/api/sync) usando autenticación con token de sesión.
  */
 export async function sincronizarConNube(): Promise<SyncResult> {
   if (!navigator.onLine) {
@@ -40,6 +48,7 @@ export async function sincronizarConNube(): Promise<SyncResult> {
       };
     }
 
+    const token = obtenerTokenAutenticacion();
     const clientes = todosClientes.filter((c) => !c.usuario_id || c.usuario_id === usuario.id);
     const clienteIdsSet = new Set(clientes.map((c) => c.id).filter(Boolean));
     const deudas = todasDeudas.filter((d) => clienteIdsSet.has(d.cliente_id));
@@ -47,18 +56,22 @@ export async function sincronizarConNube(): Promise<SyncResult> {
     const tarjetas = todasTarjetas.filter((t) => !t.usuario_id || t.usuario_id === usuario.id);
     const categorias = todasCategorias.filter((cat) => !cat.usuario_id || cat.usuario_id === usuario.id);
 
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
     const respuesta = await fetch('/api/sync', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify({
         clientes,
         tarjetas,
         categorias,
         deudas,
         pagos,
-        usuario,
       }),
     });
 
@@ -180,7 +193,7 @@ export async function verificarEstadoAPI(): Promise<{
 }
 
 /**
- * Elimina un cliente localmente (en cascada deudas y pagos) y notifica a la nube en Neon
+ * Elimina un cliente localmente (en cascada deudas y pagos) y notifica a la nube en Neon con sesión autenticada
  */
 export async function eliminarClienteCompleto(clienteId: number): Promise<void> {
   await db.deudas.where('cliente_id').equals(clienteId).delete();
@@ -189,7 +202,10 @@ export async function eliminarClienteCompleto(clienteId: number): Promise<void> 
 
   if (navigator.onLine) {
     try {
-      await fetch(`/api/clientes/${clienteId}`, { method: 'DELETE' });
+      const token = obtenerTokenAutenticacion();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      await fetch(`/api/clientes/${clienteId}`, { method: 'DELETE', headers });
     } catch (err) {
       console.warn('Error al eliminar cliente en la nube:', err);
     }
@@ -200,7 +216,7 @@ export async function eliminarClienteCompleto(clienteId: number): Promise<void> 
  * Elimina una cuenta de usuario por completo:
  * 1. Borra en cascada deudas y pagos de sus clientes, clientes, tarjetas, categorías y el usuario en Dexie.
  * 2. Limpia los datos de la sesión local en el dispositivo.
- * 3. Notifica a Neon PostgreSQL (/api/usuarios/:id) para borrar permanentemente todos sus registros en la nube.
+ * 3. Notifica a Neon PostgreSQL (/api/usuarios/:id) para borrar permanentemente todos sus registros en la nube con sesión autenticada.
  */
 export async function eliminarCuentaCompleta(usuarioId: number): Promise<void> {
   const clientes = await db.clientes.where('usuario_id').equals(usuarioId).toArray();
@@ -222,9 +238,13 @@ export async function eliminarCuentaCompleta(usuarioId: number): Promise<void> {
 
   if (navigator.onLine) {
     try {
-      await fetch(`/api/usuarios/${usuarioId}`, { method: 'DELETE' });
+      const token = obtenerTokenAutenticacion();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      await fetch(`/api/usuarios/${usuarioId}`, { method: 'DELETE', headers });
     } catch (err) {
       console.warn('Error al eliminar cuenta en la nube de Neon:', err);
     }
   }
+  localStorage.removeItem(AUTH_TOKEN_KEY);
 }

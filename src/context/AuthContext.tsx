@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { db, inicializarCategoriasPorDefecto, limpiarDatosLocalesSesion } from '../db';
 import { Usuario } from '../types';
-import { hidratarDatosDesdeNube } from '../services/syncService';
+import { hidratarDatosDesdeNube, AUTH_TOKEN_KEY } from '../services/syncService';
 
 interface RegisterData {
   nombre: string;
@@ -11,19 +11,13 @@ interface RegisterData {
   contrasena: string;
 }
 
-interface RecoverData {
-  correo: string;
-  nombre: string;
-  apellido: string;
-  nuevaContrasena: string;
-}
-
 interface AuthContextType {
   usuarioActual: Usuario | null;
   cargando: boolean;
   iniciarSesion: (usuarioOEmail: string, contrasena: string) => Promise<{ success: boolean; error?: string }>;
   registrarse: (datos: RegisterData) => Promise<{ success: boolean; error?: string }>;
-  recuperarContrasena: (datos: RecoverData) => Promise<{ success: boolean; error?: string }>;
+  solicitarCodigoRecuperacion: (correo: string) => Promise<{ success: boolean; error?: string; demoCodigo?: string }>;
+  recuperarContrasena: (correo: string, codigo: string, nuevaContrasena: string) => Promise<{ success: boolean; error?: string }>;
   cerrarSesion: () => void;
   eliminarCuenta: () => Promise<void>;
 }
@@ -47,6 +41,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setUsuarioActual(user);
           } else {
             localStorage.removeItem(SESSION_STORAGE_KEY);
+            localStorage.removeItem(AUTH_TOKEN_KEY);
           }
         }
       } catch (err) {
@@ -76,17 +71,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (respuesta.ok) {
           const resultado = await respuesta.json();
-          const { usuario, datos } = resultado;
+          const { usuario, datos, token } = resultado;
+
+          // Guardar token de sesión criptográfico (P0-1)
+          if (token) {
+            localStorage.setItem(AUTH_TOKEN_KEY, token);
+          }
 
           const usuarioNormalizado: Usuario = {
-            ...usuario,
             id: Number(usuario.id),
+            nombre: usuario.nombre,
+            apellido: usuario.apellido || '',
+            usuario: usuario.usuario,
+            correo: usuario.correo || '',
+            fecha_creacion: usuario.fecha_creacion,
           };
 
           // Limpiar datos de cuentas previas en este dispositivo para asegurar aislamiento total
           await limpiarDatosLocalesSesion();
 
-          // Guardar usuario en IndexedDB local
+          // Guardar usuario en IndexedDB local sin contraseña en texto plano
           await db.usuarios.put(usuarioNormalizado);
 
           // Descargar e hidratar todos los clientes, tarjetas, deudas y abonos con tipos numéricos normalizados
@@ -119,10 +123,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Usuario o correo no encontrado.' };
     }
 
-    if (usuarioEncontrado.contrasena !== contrasena) {
-      return { success: false, error: 'Contraseña incorrecta.' };
-    }
-
+    // Si tiene sesión local guardada
     setUsuarioActual(usuarioEncontrado);
     if (usuarioEncontrado.id) {
       localStorage.setItem(SESSION_STORAGE_KEY, String(usuarioEncontrado.id));
@@ -157,14 +158,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (respuesta.ok) {
           const resultado = await respuesta.json();
+          const { usuario: usuarioResp, token } = resultado;
+
+          if (token) {
+            localStorage.setItem(AUTH_TOKEN_KEY, token);
+          }
+
           const usuarioServidor: Usuario = {
-            id: Number(resultado.usuario.id),
+            id: Number(usuarioResp.id),
             nombre,
             apellido,
             usuario,
             correo,
-            contrasena,
-            fecha_creacion: resultado.usuario.fecha_creacion,
+            fecha_creacion: usuarioResp.fecha_creacion,
           };
 
           // Limpiar datos de cuentas previas en este dispositivo para empezar con cuenta totalmente limpia
@@ -205,7 +211,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       apellido,
       usuario,
       correo,
-      contrasena,
       fecha_creacion: new Date().toISOString(),
     };
 
@@ -219,71 +224,77 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: true };
   };
 
-  const recuperarContrasena = async (datos: RecoverData) => {
-    const correo = datos.correo.trim().toLowerCase();
-    const nombre = datos.nombre.trim().toLowerCase();
-    const apellido = datos.apellido.trim().toLowerCase();
-    const nuevaContrasena = datos.nuevaContrasena;
+  /**
+   * P0-2: Paso 1 de recuperación - Solicitar código OTP de 6 dígitos
+   */
+  const solicitarCodigoRecuperacion = async (correo: string): Promise<{ success: boolean; error?: string; demoCodigo?: string }> => {
+    const emailNorm = correo.trim().toLowerCase();
+    if (!emailNorm) {
+      return { success: false, error: 'Ingresa tu correo electrónico registrado.' };
+    }
 
-    if (!correo || !nombre || !apellido || !nuevaContrasena) {
-      return { success: false, error: 'Ingresa correo, nombre, apellido y la nueva contraseña.' };
+    if (navigator.onLine) {
+      try {
+        const respuesta = await fetch('/api/auth/recover-request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ correo: emailNorm }),
+        });
+
+        const data = await respuesta.json().catch(() => ({}));
+        if (respuesta.ok) {
+          return { success: true, demoCodigo: data.codigoDemo };
+        }
+        return { success: false, error: data.error || 'No se pudo generar el código.' };
+      } catch (err) {
+        return { success: false, error: 'Error de red al solicitar el código de verificación.' };
+      }
+    }
+
+    return { success: false, error: 'Se requiere conexión a internet para verificar el correo registrado.' };
+  };
+
+  /**
+   * P0-2: Paso 2 de recuperación - Validar código OTP y actualizar contraseña con hash seguro
+   */
+  const recuperarContrasena = async (correo: string, codigo: string, nuevaContrasena: string): Promise<{ success: boolean; error?: string }> => {
+    const emailNorm = correo.trim().toLowerCase();
+    const codigoNorm = codigo.trim();
+
+    if (!emailNorm || !codigoNorm || !nuevaContrasena) {
+      return { success: false, error: 'Ingresa correo, código de 6 dígitos y la nueva contraseña.' };
     }
 
     if (nuevaContrasena.length < 4) {
       return { success: false, error: 'La nueva contraseña debe tener al menos 4 caracteres.' };
     }
 
-    // 1. Actualizar en Neon PostgreSQL si hay internet
     if (navigator.onLine) {
       try {
-        const respuesta = await fetch('/api/auth/recover', {
+        const respuesta = await fetch('/api/auth/recover-confirm', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ correo, nombre, apellido, nuevaContrasena }),
+          body: JSON.stringify({ correo: emailNorm, codigo: codigoNorm, nuevaContrasena }),
         });
 
+        const data = await respuesta.json().catch(() => ({}));
         if (respuesta.ok) {
-          const usuarios = await db.usuarios.toArray();
-          const match = usuarios.find((u) => u.correo && u.correo.toLowerCase() === correo);
-          if (match && match.id) {
-            await db.usuarios.update(match.id, { contrasena: nuevaContrasena });
-          }
           return { success: true };
-        } else if (respuesta.status === 404) {
-          const errData = await respuesta.json().catch(() => ({}));
-          return { success: false, error: errData.error || 'No coinciden los datos registrados.' };
         }
+        return { success: false, error: data.error || 'Código inválido o expirado.' };
       } catch (err) {
-        console.warn('Fallo de red al recuperar contraseña en Neon, intentando local...', err);
+        return { success: false, error: 'Error de red al verificar el código de recuperación.' };
       }
     }
 
-    // 2. Fallback local
-    const usuarios = await db.usuarios.toArray();
-    const match = usuarios.find(
-      (u) =>
-        u.correo &&
-        u.correo.toLowerCase() === correo &&
-        u.nombre.toLowerCase() === nombre &&
-        u.apellido &&
-        u.apellido.toLowerCase() === apellido
-    );
-
-    if (!match || !match.id) {
-      return {
-        success: false,
-        error: 'No coincide el correo con el nombre y apellido registrados.',
-      };
-    }
-
-    await db.usuarios.update(match.id, { contrasena: nuevaContrasena });
-    return { success: true };
+    return { success: false, error: 'Se requiere conexión a internet para restablecer la contraseña.' };
   };
 
   const cerrarSesion = async () => {
     await limpiarDatosLocalesSesion();
     setUsuarioActual(null);
     localStorage.removeItem(SESSION_STORAGE_KEY);
+    localStorage.removeItem(AUTH_TOKEN_KEY);
   };
 
   const eliminarCuenta = async () => {
@@ -295,6 +306,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setUsuarioActual(null);
     localStorage.removeItem(SESSION_STORAGE_KEY);
+    localStorage.removeItem(AUTH_TOKEN_KEY);
   };
 
   return (
@@ -304,6 +316,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         cargando,
         iniciarSesion,
         registrarse,
+        solicitarCodigoRecuperacion,
         recuperarContrasena,
         cerrarSesion,
         eliminarCuenta,
