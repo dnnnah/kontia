@@ -1,5 +1,5 @@
 -- ==============================================================================
--- kontia • Script de Inicialización de Base de Datos para Neon PostgreSQL
+-- kontia • Script de Inicialización y Migración de Base de Datos (Neon PostgreSQL)
 -- ==============================================================================
 
 -- 1. Tabla de Usuarios (Administrador de la PWA)
@@ -10,17 +10,24 @@ CREATE TABLE IF NOT EXISTS usuarios (
     usuario VARCHAR(50) UNIQUE NOT NULL,
     correo VARCHAR(150) UNIQUE NOT NULL,
     contrasena_hash VARCHAR(255) NOT NULL,
+    codigo_recuperacion VARCHAR(10),
+    expiracion_recuperacion TIMESTAMPTZ,
+    intentos_recuperacion INT DEFAULT 0,
     fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Si la tabla usuarios ya fue creada previamente, añadir las columnas nuevas:
+-- Migraciones para tablas de usuarios preexistentes
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS apellido VARCHAR(100) DEFAULT '';
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS usuario VARCHAR(50);
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo VARCHAR(150);
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS codigo_recuperacion VARCHAR(10);
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS expiracion_recuperacion TIMESTAMPTZ;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_recuperacion INT DEFAULT 0;
 
 -- 2. Tabla de Tarjetas de Crédito / Débito Bancarias
 CREATE TABLE IF NOT EXISTS tarjetas (
     id SERIAL PRIMARY KEY,
+    uuid VARCHAR(36) UNIQUE,
     usuario_id INT REFERENCES usuarios(id) ON DELETE CASCADE,
     nombre_banco VARCHAR(100) NOT NULL,
     tipo_tarjeta VARCHAR(20) DEFAULT 'credito' CHECK (tipo_tarjeta IN ('debito', 'credito')),
@@ -32,9 +39,12 @@ CREATE TABLE IF NOT EXISTS tarjetas (
     fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE tarjetas ADD COLUMN IF NOT EXISTS uuid VARCHAR(36);
+
 -- 3. Tabla de Clientes / Deudores
 CREATE TABLE IF NOT EXISTS clientes (
     id SERIAL PRIMARY KEY,
+    uuid VARCHAR(36) UNIQUE,
     usuario_id INT REFERENCES usuarios(id) ON DELETE CASCADE,
     nombre VARCHAR(150) NOT NULL,
     telefono VARCHAR(30),
@@ -44,16 +54,23 @@ CREATE TABLE IF NOT EXISTS clientes (
     fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS tipo_deuda VARCHAR(50) DEFAULT 'Préstamo personal';
+ALTER TABLE clientes ADD COLUMN IF NOT EXISTS uuid VARCHAR(36);
+
 -- 4. Categorías de Deuda
 CREATE TABLE IF NOT EXISTS categorias_deuda (
     id SERIAL PRIMARY KEY,
+    uuid VARCHAR(36) UNIQUE,
     usuario_id INT REFERENCES usuarios(id) ON DELETE CASCADE,
     nombre VARCHAR(100) NOT NULL
 );
 
+ALTER TABLE categorias_deuda ADD COLUMN IF NOT EXISTS uuid VARCHAR(36);
+
 -- 5. Tabla de Deudas / Cargos Asignados a Clientes
 CREATE TABLE IF NOT EXISTS deudas (
     id SERIAL PRIMARY KEY,
+    uuid VARCHAR(36) UNIQUE,
     cliente_id INT NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
     categoria_id INT REFERENCES categorias_deuda(id) ON DELETE SET NULL,
     tarjeta_id INT REFERENCES tarjetas(id) ON DELETE SET NULL,
@@ -64,9 +81,12 @@ CREATE TABLE IF NOT EXISTS deudas (
     fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE deudas ADD COLUMN IF NOT EXISTS uuid VARCHAR(36);
+
 -- 6. Tabla de Pagos / Abonos Recibidos
 CREATE TABLE IF NOT EXISTS pagos (
     id SERIAL PRIMARY KEY,
+    uuid VARCHAR(36) UNIQUE,
     cliente_id INT NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
     deuda_id INT REFERENCES deudas(id) ON DELETE SET NULL,
     monto DECIMAL(12, 2) NOT NULL,
@@ -76,21 +96,25 @@ CREATE TABLE IF NOT EXISTS pagos (
     fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE pagos ADD COLUMN IF NOT EXISTS uuid VARCHAR(36);
+
 -- Índices de Rendimiento para Consultas Rápidas
+CREATE INDEX IF NOT EXISTS idx_usuarios_correo ON usuarios(correo);
 CREATE INDEX IF NOT EXISTS idx_clientes_token ON clientes(token_compartir);
 CREATE INDEX IF NOT EXISTS idx_clientes_usuario ON clientes(usuario_id);
+CREATE INDEX IF NOT EXISTS idx_clientes_uuid ON clientes(uuid);
 CREATE INDEX IF NOT EXISTS idx_tarjetas_usuario ON tarjetas(usuario_id);
+CREATE INDEX IF NOT EXISTS idx_tarjetas_uuid ON tarjetas(uuid);
 CREATE INDEX IF NOT EXISTS idx_deudas_cliente ON deudas(cliente_id);
+CREATE INDEX IF NOT EXISTS idx_deudas_uuid ON deudas(uuid);
 CREATE INDEX IF NOT EXISTS idx_pagos_cliente ON pagos(cliente_id);
+CREATE INDEX IF NOT EXISTS idx_pagos_uuid ON pagos(uuid);
 CREATE INDEX IF NOT EXISTS idx_deudas_tarjeta ON deudas(tarjeta_id);
 CREATE INDEX IF NOT EXISTS idx_pagos_deuda ON pagos(deuda_id);
 
--- Categorías iniciales por defecto
-INSERT INTO categorias_deuda (nombre)
-VALUES 
-    ('Préstamo de dinero'),
-    ('Compra con tarjeta'),
-    ('Pago de servicio'),
-    ('Venta / Producto'),
-    ('Otro')
-ON CONFLICT DO NOTHING;
+-- Opcional: Limpieza preventiva de registros huérfanos sin usuario_id (P0-4)
+-- DELETE FROM pagos WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id IS NULL);
+-- DELETE FROM deudas WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id IS NULL);
+-- DELETE FROM clientes WHERE usuario_id IS NULL;
+-- DELETE FROM tarjetas WHERE usuario_id IS NULL;
+-- DELETE FROM categorias_deuda WHERE usuario_id IS NULL;
