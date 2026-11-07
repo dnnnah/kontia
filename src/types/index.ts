@@ -36,6 +36,7 @@ export interface Usuario {
 
 export interface Cliente {
   id?: number;
+  uuid?: string;
   usuario_id?: number;
   nombre: string;
   telefono: string;
@@ -47,12 +48,14 @@ export interface Cliente {
 
 export interface CategoriaDeuda {
   id?: number;
+  uuid?: string;
   usuario_id?: number;
   nombre: string;
 }
 
 export interface Tarjeta {
   id?: number;
+  uuid?: string;
   usuario_id?: number;
   nombre_banco: string;
   banco_id?: BancoId;
@@ -68,6 +71,7 @@ export interface Tarjeta {
 
 export interface Deuda {
   id?: number;
+  uuid?: string;
   cliente_id: number;
   categoria_id?: number;
   tarjeta_id?: number;
@@ -80,6 +84,7 @@ export interface Deuda {
 
 export interface Pago {
   id?: number;
+  uuid?: string;
   cliente_id: number;
   deuda_id?: number;
   monto: number;
@@ -87,6 +92,13 @@ export interface Pago {
   fecha_pago: string;
   descripcion?: string;
   fecha_creacion: string;
+}
+
+export interface EliminacionPendiente {
+  id?: number;
+  tabla: 'deudas' | 'pagos' | 'clientes';
+  uuid: string;
+  fecha: string;
 }
 
 export interface ResumenFinancieroCliente {

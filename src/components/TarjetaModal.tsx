@@ -81,6 +81,7 @@ export default function TarjetaModal({
         });
       } else {
         await db.tarjetas.add({
+          uuid: crypto.randomUUID(),
           usuario_id: usuarioId,
           nombre_banco: nombreBanco.trim(),
           banco_id: bancoId,

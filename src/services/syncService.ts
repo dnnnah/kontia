@@ -18,7 +18,8 @@ export function obtenerTokenAutenticacion(): string | null {
 
 /**
  * Sincroniza los registros locales de Dexie (IndexedDB) con la base de datos en Neon PostgreSQL
- * mediante la función serverless de Netlify (/api/sync) usando autenticación con token de sesión.
+ * mediante la función serverless de Netlify (/api/sync) usando autenticación con token de sesión,
+ * UUIDs estables por registro y procesamiento de cola de eliminaciones offline (P1-6).
  */
 export async function sincronizarConNube(): Promise<SyncResult> {
   if (!navigator.onLine) {
@@ -32,12 +33,13 @@ export async function sincronizarConNube(): Promise<SyncResult> {
     const activeUserIdStr = localStorage.getItem(SESSION_STORAGE_KEY);
     const activeUserId = activeUserIdStr ? Number(activeUserIdStr) : undefined;
 
-    const [todosClientes, todasTarjetas, todasCategorias, todasDeudas, todosPagos, usuario] = await Promise.all([
+    const [todosClientes, todasTarjetas, todasCategorias, todasDeudas, todosPagos, eliminaciones, usuario] = await Promise.all([
       db.clientes.toArray(),
       db.tarjetas.toArray(),
       db.categorias_deuda.toArray(),
       db.deudas.toArray(),
       db.pagos.toArray(),
+      db.eliminaciones_pendientes.toArray(),
       activeUserId ? db.usuarios.get(activeUserId) : db.usuarios.toCollection().first(),
     ]);
 
@@ -72,6 +74,7 @@ export async function sincronizarConNube(): Promise<SyncResult> {
         categorias,
         deudas,
         pagos,
+        eliminaciones: eliminaciones.map((e) => ({ tabla: e.tabla, uuid: e.uuid })),
       }),
     });
 
@@ -83,9 +86,14 @@ export async function sincronizarConNube(): Promise<SyncResult> {
       };
     }
 
+    // Una vez confirmada la sincronización por el servidor, vaciar la cola de eliminaciones locales
+    if (eliminaciones.length > 0) {
+      await db.eliminaciones_pendientes.clear();
+    }
+
     const data = await respuesta.json();
 
-    // Si el servidor devuelve los datos actualizados desde Neon, hidratar localmente
+    // Si el servidor devuelve los datos actualizados desde Neon, hidratar localmente preservando UUIDs
     if (data.datos) {
       await hidratarDatosDesdeNube(data.datos);
     }
@@ -105,7 +113,7 @@ export async function sincronizarConNube(): Promise<SyncResult> {
 
 /**
  * Normaliza los tipos devueltos por PostgreSQL (ej. DECIMAL viene como string "1500.00")
- * y los guarda limpiamente en IndexedDB local.
+ * y asegura que cada registro tenga su UUID persistido para deduplicación estable.
  */
 export async function hidratarDatosDesdeNube(datos: {
   clientes?: any[];
@@ -118,6 +126,7 @@ export async function hidratarDatosDesdeNube(datos: {
     const clientesLimpios = datos.clientes.map((c) => ({
       ...c,
       id: Number(c.id),
+      uuid: c.uuid || crypto.randomUUID(),
       usuario_id: c.usuario_id ? Number(c.usuario_id) : undefined,
       tipo_deuda: c.tipo_deuda || c.tipo_cliente || 'Préstamo personal',
       telefono: c.telefono || '',
@@ -129,6 +138,7 @@ export async function hidratarDatosDesdeNube(datos: {
     const tarjetasLimpias = datos.tarjetas.map((t) => ({
       ...t,
       id: Number(t.id),
+      uuid: t.uuid || crypto.randomUUID(),
       usuario_id: t.usuario_id ? Number(t.usuario_id) : undefined,
       dia_corte: t.dia_corte ? Number(t.dia_corte) : undefined,
       dia_limite_pago: t.dia_limite_pago ? Number(t.dia_limite_pago) : undefined,
@@ -140,6 +150,7 @@ export async function hidratarDatosDesdeNube(datos: {
     const categoriasLimpias = datos.categorias.map((cat) => ({
       ...cat,
       id: Number(cat.id),
+      uuid: cat.uuid || crypto.randomUUID(),
       usuario_id: cat.usuario_id ? Number(cat.usuario_id) : undefined,
     }));
     await db.categorias_deuda.bulkPut(categoriasLimpias);
@@ -149,6 +160,7 @@ export async function hidratarDatosDesdeNube(datos: {
     const deudasLimpias = datos.deudas.map((d) => ({
       ...d,
       id: Number(d.id),
+      uuid: d.uuid || crypto.randomUUID(),
       cliente_id: Number(d.cliente_id),
       categoria_id: d.categoria_id ? Number(d.categoria_id) : undefined,
       tarjeta_id: d.tarjeta_id ? Number(d.tarjeta_id) : undefined,
@@ -163,6 +175,7 @@ export async function hidratarDatosDesdeNube(datos: {
     const pagosLimpios = datos.pagos.map((p) => ({
       ...p,
       id: Number(p.id),
+      uuid: p.uuid || crypto.randomUUID(),
       cliente_id: Number(p.cliente_id),
       deuda_id: p.deuda_id ? Number(p.deuda_id) : undefined,
       monto: Number(p.monto),
@@ -173,23 +186,72 @@ export async function hidratarDatosDesdeNube(datos: {
 }
 
 /**
- * Verifica la conectividad con la API y la base de datos de Neon
+ * Elimina una deuda registrando su UUID en la cola de eliminaciones offline para que se propague a la nube
  */
-export async function verificarEstadoAPI(): Promise<{
-  online: boolean;
-  databaseStatus: string;
-}> {
-  try {
-    const res = await fetch('/api/health');
-    if (!res.ok) return { online: false, databaseStatus: 'unreachable' };
-    const data = await res.json();
-    return {
-      online: true,
-      databaseStatus: data?.database?.status || 'unknown',
-    };
-  } catch {
-    return { online: false, databaseStatus: 'offline' };
+export async function eliminarDeudaLocal(deudaId: number): Promise<void> {
+  const deuda = await db.deudas.get(deudaId);
+  if (deuda?.uuid) {
+    await db.eliminaciones_pendientes.add({
+      tabla: 'deudas',
+      uuid: deuda.uuid,
+      fecha: new Date().toISOString(),
+    });
   }
+  await db.deudas.delete(deudaId);
+  if (navigator.onLine) {
+    sincronizarConNube().catch(() => {});
+  }
+}
+
+/**
+ * Elimina un abono registrando su UUID en la cola de eliminaciones offline para que se propague a la nube
+ */
+export async function eliminarPagoLocal(pagoId: number): Promise<void> {
+  const pago = await db.pagos.get(pagoId);
+  if (pago?.uuid) {
+    await db.eliminaciones_pendientes.add({
+      tabla: 'pagos',
+      uuid: pago.uuid,
+      fecha: new Date().toISOString(),
+    });
+  }
+  await db.pagos.delete(pagoId);
+  if (navigator.onLine) {
+    sincronizarConNube().catch(() => {});
+  }
+}
+
+/**
+ * P1-5: Regenera y revoca el token del portal público de un cliente en Neon y localmente
+ */
+export async function regenerarTokenCompartirCliente(clienteId: number): Promise<string> {
+  const nuevoToken = crypto.randomUUID();
+  await db.clientes.update(clienteId, { token_compartir: nuevoToken });
+
+  if (navigator.onLine) {
+    try {
+      const token = obtenerTokenAutenticacion();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch(`/api/clientes/${clienteId}/regenerar-token`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ token_compartir: nuevoToken }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        return data.token_compartir || nuevoToken;
+      }
+    } catch (err) {
+      console.warn('Aviso: no se pudo sincronizar de inmediato la revocación del token en la nube:', err);
+    }
+  }
+
+  return nuevoToken;
 }
 
 /**
@@ -213,10 +275,7 @@ export async function eliminarClienteCompleto(clienteId: number): Promise<void> 
 }
 
 /**
- * Elimina una cuenta de usuario por completo:
- * 1. Borra en cascada deudas y pagos de sus clientes, clientes, tarjetas, categorías y el usuario en Dexie.
- * 2. Limpia los datos de la sesión local en el dispositivo.
- * 3. Notifica a Neon PostgreSQL (/api/usuarios/:id) para borrar permanentemente todos sus registros en la nube con sesión autenticada.
+ * Elimina una cuenta de usuario por completo en Dexie y en Neon PostgreSQL
  */
 export async function eliminarCuentaCompleta(usuarioId: number): Promise<void> {
   const clientes = await db.clientes.where('usuario_id').equals(usuarioId).toArray();
