@@ -82,6 +82,7 @@ export default function DeudaModal({ isOpen, onClose, clienteId: clienteIdProp, 
     setCargando(true);
     try {
       await db.deudas.add({
+        uuid: crypto.randomUUID(),
         cliente_id: idCliNum,
         monto_total: montoNum,
         categoria_id: categoriaId ? Number(categoriaId) : undefined,

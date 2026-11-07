@@ -70,6 +70,7 @@ export default function ClienteModal({
         if (onUpdated) onUpdated();
       } else {
         const id = await db.clientes.add({
+          uuid: crypto.randomUUID(),
           usuario_id: usuarioId,
           nombre: nombre.trim(),
           telefono: telefono.replace(/\D/g, '').slice(0, 10),

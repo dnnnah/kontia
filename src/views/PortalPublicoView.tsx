@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ShieldCheck, Receipt, Banknote, Calendar, CreditCard, Loader2 } from 'lucide-react';
+import { ShieldCheck, Receipt, Banknote, Calendar, Loader2 } from 'lucide-react';
 import { db } from '../db';
 import { calcularSaldoCliente, formatearMoneda } from '../utils/calculations';
 
@@ -60,7 +60,6 @@ export default function PortalPublicoView() {
   ) || [];
 
   const categorias = useLiveQuery(() => db.categorias_deuda.toArray(), []) || [];
-  const tarjetas = useLiveQuery(() => db.tarjetas.toArray(), []) || [];
 
   // 2. Consulta remota si no está en el dispositivo local (ej. el cliente abriendo en su móvil)
   const [datosRemotos, setDatosRemotos] = useState<PortalRemotoData | null>(null);
@@ -142,7 +141,6 @@ export default function PortalPublicoView() {
           fecha: d.fecha_registro,
           montoTotal: d.monto_total,
           categoriaTexto: categorias.find((c) => c.id === d.categoria_id)?.nombre,
-          tarjetaTexto: tarjetas.find((t) => t.id === d.tarjeta_id)?.alias_tarjeta,
           asociada: undefined,
         })),
         ...pagosLocales.map((p) => ({
@@ -151,7 +149,6 @@ export default function PortalPublicoView() {
           fecha: p.fecha_pago,
           montoTotal: p.monto,
           categoriaTexto: undefined,
-          tarjetaTexto: undefined,
           asociada: p.deuda_id ? deudasLocales.find((d) => d.id === p.deuda_id)?.descripcion : undefined,
         })),
       ].sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
@@ -163,7 +160,6 @@ export default function PortalPublicoView() {
           descripcion: d.descripcion,
           montoTotal: Number(d.monto_total),
           categoriaTexto: d.categoria_nombre,
-          tarjetaTexto: d.alias_tarjeta,
           metodo_pago: undefined,
           asociada: undefined,
         })),
@@ -174,7 +170,6 @@ export default function PortalPublicoView() {
           descripcion: p.descripcion,
           montoTotal: Number(p.monto),
           categoriaTexto: undefined,
-          tarjetaTexto: undefined,
           metodo_pago: p.metodo_pago,
           asociada: p.deuda_asociada_descripcion,
         })),
@@ -278,11 +273,6 @@ export default function PortalPublicoView() {
                           </span>
                           {m.categoriaTexto && (
                             <span className="bg-slate-100 px-1.5 py-0.5 rounded">{m.categoriaTexto}</span>
-                          )}
-                          {m.tarjetaTexto && (
-                            <span className="flex items-center gap-1 bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded">
-                              <CreditCard className="w-3 h-3" /> {m.tarjetaTexto}
-                            </span>
                           )}
                           {!esDeuda && m.descripcion && !m.asociada && <span>• {m.descripcion}</span>}
                         </div>

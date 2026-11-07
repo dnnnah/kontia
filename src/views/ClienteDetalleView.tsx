@@ -14,9 +14,15 @@ import {
   Pencil,
   ExternalLink,
   Globe,
+  RefreshCw,
 } from 'lucide-react';
 import { db } from '../db';
-import { eliminarClienteCompleto } from '../services/syncService';
+import {
+  eliminarClienteCompleto,
+  eliminarDeudaLocal,
+  eliminarPagoLocal,
+  regenerarTokenCompartirCliente,
+} from '../services/syncService';
 import { calcularSaldoCliente, formatearMoneda } from '../utils/calculations';
 import { resolverTemaTarjeta } from '../utils/cardThemes';
 import { generarEnlaceWhatsApp } from '../utils/whatsapp';
@@ -40,6 +46,8 @@ export default function ClienteDetalleView() {
   const [modalPagoOpen, setModalPagoOpen] = useState(false);
   const [modalEditarOpen, setModalEditarOpen] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [renovandoToken, setRenovandoToken] = useState(false);
+  const [tokenRenovadoMsg, setTokenRenovadoMsg] = useState(false);
 
   if (!cliente) {
     return (
@@ -63,14 +71,33 @@ export default function ClienteDetalleView() {
     setTimeout(() => setCopiado(false), 2500);
   }
 
-  async function handleEliminarDeuda(deudaId?: number) {
-    if (!deudaId || !confirm('¿Estás seguro de eliminar este cargo?')) return;
-    await db.deudas.delete(deudaId);
+  // P1-5: Revocación y renovación de token del portal
+  async function handleRegenerarToken() {
+    const seguro = confirm(
+      '¿Deseas revocar el enlace actual y generar uno nuevo?\n\nEl enlace anterior dejará de funcionar inmediatamente tanto en este dispositivo como en la nube.'
+    );
+    if (!seguro) return;
+
+    setRenovandoToken(true);
+    try {
+      await regenerarTokenCompartirCliente(clienteId);
+      setTokenRenovadoMsg(true);
+      setTimeout(() => setTokenRenovadoMsg(false), 3500);
+    } finally {
+      setRenovandoToken(false);
+    }
   }
 
+  // P1-6: Eliminación con registro en cola de eliminaciones offline para sincronización
+  async function handleEliminarDeuda(deudaId?: number) {
+    if (!deudaId || !confirm('¿Estás seguro de eliminar este cargo?')) return;
+    await eliminarDeudaLocal(deudaId);
+  }
+
+  // P1-6: Eliminación de pago con registro en cola de eliminaciones offline
   async function handleEliminarPago(pagoId?: number) {
     if (!pagoId || !confirm('¿Estás seguro de eliminar este abono?')) return;
-    await db.pagos.delete(pagoId);
+    await eliminarPagoLocal(pagoId);
   }
 
   // Movimientos combinados cronológicos
@@ -165,33 +192,51 @@ export default function ClienteDetalleView() {
           </div>
         </div>
 
-        {/* Enlace destacado del portal del cliente */}
-        <div className="p-3 bg-slate-50/90 border border-slate-200/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <Globe className="w-4 h-4 text-blue-600 shrink-0" />
-            <span className="font-mono text-xs text-slate-700 truncate select-all" title={urlPortal}>
-              {urlPortal}
-            </span>
+        {/* Enlace destacado del portal del cliente con opción de revocación/renovación (P1-5) */}
+        <div className="space-y-2">
+          <div className="p-3 bg-slate-50/90 border border-slate-200/80 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Globe className="w-4 h-4 text-blue-600 shrink-0" />
+              <span className="font-mono text-xs text-slate-700 truncate select-all" title={urlPortal}>
+                {urlPortal}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopiarLink}
+                className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-primary transition shadow-2xs"
+              >
+                {copiado ? '¡Copiado!' : 'Copiar'}
+              </button>
+              <button
+                type="button"
+                onClick={handleRegenerarToken}
+                disabled={renovandoToken}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-bold text-amber-900 transition flex items-center gap-1.5 shadow-2xs disabled:opacity-50"
+                title="Revoca el enlace anterior y genera un nuevo token privado"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${renovandoToken ? 'animate-spin' : ''}`} />
+                <span>{renovandoToken ? 'Revocando...' : 'Revocar / Renovar'}</span>
+              </button>
+              <a
+                href={urlPortal}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/60 font-bold text-xs transition"
+                title="Abrir portal del cliente"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Abrir</span>
+              </a>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopiarLink}
-              className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-primary transition shadow-2xs"
-            >
-              {copiado ? '¡Copiado!' : 'Copiar Enlace'}
-            </button>
-            <a
-              href={urlPortal}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/60 font-bold text-xs transition"
-              title="Abrir portal del cliente"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>Abrir</span>
-            </a>
-          </div>
+
+          {tokenRenovadoMsg && (
+            <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs font-semibold text-amber-900 animate-fade-in flex items-center gap-2">
+              <span>El enlace anterior ha sido revocado de inmediato. El nuevo enlace ya está activo.</span>
+            </div>
+          )}
         </div>
 
         {/* Resumen Financiero */}

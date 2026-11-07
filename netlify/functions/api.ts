@@ -36,6 +36,7 @@ let schemaMigrated = false;
 
 /**
  * Asegura automáticamente que todas las columnas necesarias existan en Neon PostgreSQL
+ * incluyendo columnas de UUIDs estables (P1-6) y recuperación segura (P0-2)
  */
 async function ensureDatabaseSchema(sql: any) {
   if (schemaMigrated) return;
@@ -47,6 +48,11 @@ async function ensureDatabaseSchema(sql: any) {
     await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS expiracion_recuperacion TIMESTAMPTZ`;
     await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_recuperacion INT DEFAULT 0`;
     await sql`ALTER TABLE clientes ADD COLUMN IF NOT EXISTS tipo_deuda VARCHAR(50) DEFAULT 'Préstamo personal'`;
+    await sql`ALTER TABLE clientes ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
+    await sql`ALTER TABLE deudas ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
+    await sql`ALTER TABLE pagos ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
+    await sql`ALTER TABLE tarjetas ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
+    await sql`ALTER TABLE categorias_deuda ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
     schemaMigrated = true;
   } catch (err) {
     console.warn('Aviso al verificar migración automática de esquema:', err);
@@ -134,6 +140,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
   const segmentos = rutaCompleta.split('/').filter(Boolean);
   const recurso = segmentos[0] || '';
   const subrecurso = segmentos[1] || '';
+  const accion = segmentos[2] || '';
 
   try {
     // 1. Endpoint de Salud: GET /api/health
@@ -210,15 +217,15 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const nuevoUsuario = insertados[0];
       const token = crearTokenSesion(Number(nuevoUsuario.id));
 
-      // Inicializar categorías por defecto para este usuario en Neon
+      // Inicializar categorías por defecto para este usuario en Neon con UUIDs estables
       await sql`
-        INSERT INTO categorias_deuda (usuario_id, nombre)
+        INSERT INTO categorias_deuda (uuid, usuario_id, nombre)
         VALUES 
-          (${nuevoUsuario.id}, 'Préstamo de dinero'),
-          (${nuevoUsuario.id}, 'Compra con tarjeta'),
-          (${nuevoUsuario.id}, 'Pago de servicio'),
-          (${nuevoUsuario.id}, 'Venta / Producto'),
-          (${nuevoUsuario.id}, 'Otro')
+          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Préstamo de dinero'),
+          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Compra con tarjeta'),
+          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Pago de servicio'),
+          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Venta / Producto'),
+          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Otro')
       `;
 
       return respuestaJSON(201, {
@@ -235,7 +242,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       });
     }
 
-    // POST /api/auth/login -> Verifica contraseña con scrypt, genera token y devuelve SOLO datos del usuario (P0-1 y P0-4)
+    // POST /api/auth/login -> Verifica contraseña con scrypt, genera token y devuelve SOLO datos del usuario con UUIDs
     if (recurso === 'auth' && subrecurso === 'login' && event.httpMethod === 'POST') {
       if (!isDbConfigured()) {
         return respuestaJSON(503, { error: 'Base de datos no configurada en el servidor (DATABASE_URL ausente).' });
@@ -274,7 +281,6 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         return respuestaJSON(401, { error: 'Contraseña incorrecta.' });
       }
 
-      // Si la contraseña anterior estaba en texto plano, migrarla inmediatamente al hash scrypt
       if (verificacion.requiereRehash) {
         const nuevoHash = hashearContrasena(String(contrasena));
         await sql`UPDATE usuarios SET contrasena_hash = ${nuevoHash} WHERE id = ${usuarioDB.id}`;
@@ -283,13 +289,13 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const usuarioId = Number(usuarioDB.id);
       const token = crearTokenSesion(usuarioId);
 
-      // P0-4: Descargar ÚNICAMENTE los datos que pertenecen a este usuario (eliminado 'OR usuario_id IS NULL')
+      // P0-4 y P1-6: Descargar ÚNICAMENTE los datos del usuario con sus UUIDs
       const [clientes, tarjetas, categorias, deudas, pagos] = await Promise.all([
-        sql`SELECT id, usuario_id, nombre, telefono, tipo_deuda, tipo_cliente, token_compartir, fecha_creacion FROM clientes WHERE usuario_id = ${usuarioId}`,
-        sql`SELECT id, usuario_id, nombre_banco, tipo_tarjeta, alias_tarjeta, dia_corte, dia_limite_pago, color_personalizado, fecha_creacion FROM tarjetas WHERE usuario_id = ${usuarioId}`,
-        sql`SELECT id, usuario_id, nombre FROM categorias_deuda WHERE usuario_id = ${usuarioId}`,
-        sql`SELECT id, cliente_id, categoria_id, tarjeta_id, monto_total, descripcion, fecha_registro, fecha_limite_pago, fecha_creacion FROM deudas WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})`,
-        sql`SELECT id, cliente_id, deuda_id, monto, metodo_pago, fecha_pago, descripcion, fecha_creacion FROM pagos WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})`,
+        sql`SELECT id, uuid, usuario_id, nombre, telefono, tipo_deuda, tipo_cliente, token_compartir, fecha_creacion FROM clientes WHERE usuario_id = ${usuarioId}`,
+        sql`SELECT id, uuid, usuario_id, nombre_banco, tipo_tarjeta, alias_tarjeta, dia_corte, dia_limite_pago, color_personalizado, fecha_creacion FROM tarjetas WHERE usuario_id = ${usuarioId}`,
+        sql`SELECT id, uuid, usuario_id, nombre FROM categorias_deuda WHERE usuario_id = ${usuarioId}`,
+        sql`SELECT id, uuid, cliente_id, categoria_id, tarjeta_id, monto_total, descripcion, fecha_registro, fecha_limite_pago, fecha_creacion FROM deudas WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})`,
+        sql`SELECT id, uuid, cliente_id, deuda_id, monto, metodo_pago, fecha_pago, descripcion, fecha_creacion FROM pagos WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})`,
       ]);
 
       return respuestaJSON(200, {
@@ -314,7 +320,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
     }
 
     // P0-2: RECUPERACIÓN SEGURA CON CÓDIGO DE VERIFICACIÓN
-    // Paso 1: POST /api/auth/recover-request -> Genera código OTP de 6 dígitos con expiración y límite de intentos
+    // Paso 1: POST /api/auth/recover-request
     if (recurso === 'auth' && subrecurso === 'recover-request' && event.httpMethod === 'POST') {
       if (!isDbConfigured()) {
         return respuestaJSON(503, { error: 'Base de datos no configurada.' });
@@ -342,11 +348,9 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
 
       if (usuarios.length > 0) {
         const usuarioId = usuarios[0].id;
-        // Generar código numérico seguro de 6 dígitos
         const codigo = Math.floor(100000 + Math.random() * 900000).toString();
         codigoDemo = codigo;
 
-        // Guardar código con vigencia de 15 minutos e inicializar contador de intentos en 0
         await sql`
           UPDATE usuarios 
           SET codigo_recuperacion = ${codigo},
@@ -356,16 +360,14 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         `;
       }
 
-      // Respuesta neutral para no permitir enumeración de correos
       return respuestaJSON(200, {
         success: true,
         mensaje: 'Si el correo está registrado, se ha enviado un código de verificación de 6 dígitos.',
-        // En ambiente de demo/desarrollo sin pasarela SMTP de pago, se adjunta el código para pruebas en vivo
         codigoDemo,
       });
     }
 
-    // Paso 2: POST /api/auth/recover-confirm (o /api/auth/recover) -> Valida código, límite de intentos y cambia contraseña
+    // Paso 2: POST /api/auth/recover-confirm (o /api/auth/recover)
     if (
       recurso === 'auth' &&
       (subrecurso === 'recover-confirm' || subrecurso === 'recover') &&
@@ -405,24 +407,20 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
 
       const usuario = usuarios[0];
 
-      // Bloquear si excedió el máximo de 5 intentos fallidos
       if (usuario.intentos >= 5) {
         await sql`UPDATE usuarios SET codigo_recuperacion = NULL, expiracion_recuperacion = NULL WHERE id = ${usuario.id}`;
         return respuestaJSON(429, { error: 'Has superado el límite de intentos permitidos. Solicita un nuevo código.' });
       }
 
-      // Comprobar expiración
       if (!usuario.expiracion_recuperacion || new Date(usuario.expiracion_recuperacion).getTime() < Date.now()) {
         return respuestaJSON(400, { error: 'El código de verificación ha expirado. Solicita uno nuevo.' });
       }
 
-      // Comprobar código
       if (!usuario.codigo_recuperacion || usuario.codigo_recuperacion.trim() !== codigoTrim) {
         await sql`UPDATE usuarios SET intentos_recuperacion = COALESCE(intentos_recuperacion, 0) + 1 WHERE id = ${usuario.id}`;
         return respuestaJSON(400, { error: 'Código de verificación incorrecto.' });
       }
 
-      // Código válido: hashear nueva contraseña y quemar el código de un solo uso
       const nuevoHash = hashearContrasena(String(nuevaContrasena));
       await sql`
         UPDATE usuarios 
@@ -439,7 +437,49 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       });
     }
 
-    // 3. Portal Público de Cliente: GET /api/portal/:token
+    // P1-5: Regenerar y revocar token público de cliente: POST /api/clientes/:id/regenerar-token
+    if (recurso === 'clientes' && subrecurso && accion === 'regenerar-token' && event.httpMethod === 'POST') {
+      if (!isDbConfigured()) {
+        return respuestaJSON(503, { error: 'Base de datos no configurada.' });
+      }
+
+      const sesion = obtenerUsuarioAutenticado(event);
+      if (!sesion) {
+        return respuestaJSON(401, { error: 'Se requiere sesión activa para revocar enlaces de clientes.' });
+      }
+
+      const sql = getDb();
+      await ensureDatabaseSchema(sql);
+      const clienteIdNum = Number(subrecurso);
+
+      // Comprobar que el cliente pertenezca al usuario autenticado
+      const cli = await sql`
+        SELECT id FROM clientes 
+        WHERE id = ${clienteIdNum} AND usuario_id = ${sesion.id} 
+        LIMIT 1
+      `;
+
+      if (cli.length === 0) {
+        return respuestaJSON(404, { error: 'Cliente no encontrado o no pertenece a tu cuenta.' });
+      }
+
+      const body = event.body ? JSON.parse(event.body) : {};
+      const nuevoToken = body.token_compartir || crypto.randomUUID();
+
+      await sql`
+        UPDATE clientes 
+        SET token_compartir = ${nuevoToken} 
+        WHERE id = ${clienteIdNum} AND usuario_id = ${sesion.id}
+      `;
+
+      return respuestaJSON(200, {
+        success: true,
+        token_compartir: nuevoToken,
+        mensaje: 'Enlace público regenerado. El enlace anterior ha sido revocado de inmediato.',
+      });
+    }
+
+    // P1-5: Portal Público de Cliente con MINIMIZACIÓN ESTRICTA DE DATOS (GET /api/portal/:token)
     if (recurso === 'portal' && subrecurso && event.httpMethod === 'GET') {
       if (!isDbConfigured()) {
         return respuestaJSON(503, { error: 'Base de datos no configurada.' });
@@ -450,19 +490,20 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const token = subrecurso;
 
       const clientes = await sql`
-        SELECT id, nombre, telefono, tipo_deuda, tipo_cliente, token_compartir, fecha_creacion 
+        SELECT id, nombre, tipo_deuda, tipo_cliente, token_compartir, fecha_creacion 
         FROM clientes 
         WHERE token_compartir = ${token} 
         LIMIT 1
       `;
 
       if (!clientes || clientes.length === 0) {
-        return respuestaJSON(404, { error: 'Portal no encontrado o enlace inválido.' });
+        return respuestaJSON(404, { error: 'Portal no encontrado o enlace revocado.' });
       }
 
       const cliente = clientes[0];
       const clienteId = cliente.id;
 
+      // Minimización: NO devuelve datos bancarios, alias de tarjetas, tarjetas_id ni notas internas
       const deudas = await sql`
         SELECT d.id, d.monto_total, d.descripcion, d.fecha_registro, d.fecha_limite_pago,
                c.nombre as categoria_nombre
@@ -499,13 +540,12 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       });
     }
 
-    // P0-3: Sincronización Privada Autenticada (Se valida sesión por Token Bearer)
+    // P1-6: Sincronización Privada con UUIDs estables, persistencia de categorías y cola de eliminaciones offline
     if (recurso === 'sync' && event.httpMethod === 'POST') {
       if (!isDbConfigured()) {
         return respuestaJSON(503, { error: 'Base de datos no configurada.' });
       }
 
-      // Validar identidad desde el token criptográfico de sesión
       const sesion = obtenerUsuarioAutenticado(event);
       if (!sesion) {
         return respuestaJSON(401, { error: 'No autorizado. Se requiere un token de sesión válido en Authorization: Bearer.' });
@@ -516,30 +556,61 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       await ensureDatabaseSchema(sql);
 
       const body = event.body ? JSON.parse(event.body) : {};
-      const { clientes = [], tarjetas = [], deudas = [], pagos = [] } = body;
+      const { clientes = [], tarjetas = [], deudas = [], pagos = [], eliminaciones = [] } = body;
+
+      // 1. Procesar eliminaciones offline reportadas por el cliente
+      for (const el of eliminaciones) {
+        if (!el.uuid) continue;
+        if (el.tabla === 'deudas') {
+          await sql`
+            DELETE FROM deudas 
+            WHERE uuid = ${el.uuid} 
+              AND cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})
+          `;
+        } else if (el.tabla === 'pagos') {
+          await sql`
+            DELETE FROM pagos 
+            WHERE uuid = ${el.uuid} 
+              AND cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})
+          `;
+        } else if (el.tabla === 'clientes') {
+          await sql`
+            DELETE FROM deudas 
+            WHERE cliente_id IN (SELECT id FROM clientes WHERE uuid = ${el.uuid} AND usuario_id = ${usuarioId})
+          `;
+          await sql`
+            DELETE FROM pagos 
+            WHERE cliente_id IN (SELECT id FROM clientes WHERE uuid = ${el.uuid} AND usuario_id = ${usuarioId})
+          `;
+          await sql`
+            DELETE FROM clientes 
+            WHERE uuid = ${el.uuid} AND usuario_id = ${usuarioId}
+          `;
+        }
+      }
 
       // Mapa de ID local de cliente -> ID en Neon PostgreSQL
       const mapaClienteLocalARemoto = new Map<number, number>();
 
-      // Sincronizar clientes (forzando propiedad del usuario autenticado)
+      // 2. Sincronizar clientes usando UUID o token de compartir estable
       for (const c of clientes) {
-        if (!c.token_compartir || !c.nombre) continue;
+        if (!c.nombre) continue;
 
         const tipoClientePermitido = ['amigo', 'familiar', 'negocio', 'otro'].includes(c.tipo_cliente)
           ? c.tipo_cliente
           : 'otro';
 
         const tipoDeudaStr = c.tipo_deuda || c.tipo_cliente || 'Préstamo personal';
+        const uuidCliente = c.uuid || crypto.randomUUID();
 
         const clienteExistente = await sql`
           SELECT id, usuario_id FROM clientes 
-          WHERE token_compartir = ${c.token_compartir} 
+          WHERE (uuid = ${uuidCliente} OR token_compartir = ${c.token_compartir || ''})
           LIMIT 1
         `;
 
         let idRemotoCliente: number;
         if (clienteExistente.length > 0) {
-          // Si el cliente existe pero no es del usuario autenticado, no permitir modificarlo
           if (clienteExistente[0].usuario_id && Number(clienteExistente[0].usuario_id) !== usuarioId) {
             continue;
           }
@@ -551,19 +622,21 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
               telefono = ${c.telefono || null},
               tipo_deuda = ${tipoDeudaStr},
               tipo_cliente = ${tipoClientePermitido},
+              uuid = COALESCE(uuid, ${uuidCliente}),
               usuario_id = ${usuarioId}
             WHERE id = ${idRemotoCliente}
           `;
         } else {
           const nuevoCli = await sql`
-            INSERT INTO clientes (usuario_id, nombre, telefono, tipo_deuda, tipo_cliente, token_compartir)
+            INSERT INTO clientes (uuid, usuario_id, nombre, telefono, tipo_deuda, tipo_cliente, token_compartir)
             VALUES (
+              ${uuidCliente},
               ${usuarioId},
               ${c.nombre},
               ${c.telefono || null},
               ${tipoDeudaStr},
               ${tipoClientePermitido},
-              ${c.token_compartir}
+              ${c.token_compartir || crypto.randomUUID()}
             )
             RETURNING id
           `;
@@ -578,14 +651,14 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       // Mapa de ID local de tarjeta -> ID en Neon PostgreSQL
       const mapaTarjetaLocalARemoto = new Map<number, number>();
 
-      // Sincronizar tarjetas (forzando propiedad del usuario autenticado)
+      // 3. Sincronizar tarjetas usando UUID o alias
       for (const t of tarjetas) {
         if (!t.alias_tarjeta || !t.nombre_banco) continue;
+        const uuidTarjeta = t.uuid || crypto.randomUUID();
 
         const tarjetaExistente = await sql`
           SELECT id FROM tarjetas 
-          WHERE alias_tarjeta = ${t.alias_tarjeta} 
-            AND nombre_banco = ${t.nombre_banco}
+          WHERE (uuid = ${uuidTarjeta} OR (alias_tarjeta = ${t.alias_tarjeta} AND nombre_banco = ${t.nombre_banco}))
             AND usuario_id = ${usuarioId}
           LIMIT 1
         `;
@@ -597,13 +670,15 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
             UPDATE tarjetas SET
               tipo_tarjeta = ${t.tipo_tarjeta || 'credito'},
               dia_corte = ${t.dia_corte || null},
-              dia_limite_pago = ${t.dia_limite_pago || null}
+              dia_limite_pago = ${t.dia_limite_pago || null},
+              uuid = COALESCE(uuid, ${uuidTarjeta})
             WHERE id = ${idRemotoTarjeta} AND usuario_id = ${usuarioId}
           `;
         } else {
           const nuevaTar = await sql`
-            INSERT INTO tarjetas (usuario_id, nombre_banco, tipo_tarjeta, alias_tarjeta, dia_corte, dia_limite_pago)
+            INSERT INTO tarjetas (uuid, usuario_id, nombre_banco, tipo_tarjeta, alias_tarjeta, dia_corte, dia_limite_pago)
             VALUES (
+              ${uuidTarjeta},
               ${usuarioId},
               ${t.nombre_banco},
               ${t.tipo_tarjeta || 'credito'},
@@ -621,36 +696,72 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         }
       }
 
-      // Sincronizar deudas (validando que el cliente pertenezca al usuario autenticado)
+      // Mapa de ID local de categoría -> ID remoto
+      const mapaCategoriaLocalARemoto = new Map<number, number>();
+      const categorias = body.categorias || [];
+      for (const cat of categorias) {
+        if (!cat.nombre) continue;
+        const uuidCat = cat.uuid || crypto.randomUUID();
+        const catExistente = await sql`
+          SELECT id FROM categorias_deuda 
+          WHERE (uuid = ${uuidCat} OR nombre = ${cat.nombre}) AND usuario_id = ${usuarioId}
+          LIMIT 1
+        `;
+        let idRemotoCat: number;
+        if (catExistente.length > 0) {
+          idRemotoCat = Number(catExistente[0].id);
+          await sql`UPDATE categorias_deuda SET uuid = COALESCE(uuid, ${uuidCat}) WHERE id = ${idRemotoCat}`;
+        } else {
+          const ins = await sql`
+            INSERT INTO categorias_deuda (uuid, usuario_id, nombre)
+            VALUES (${uuidCat}, ${usuarioId}, ${cat.nombre})
+            RETURNING id
+          `;
+          idRemotoCat = Number(ins[0].id);
+        }
+        if (cat.id) {
+          mapaCategoriaLocalARemoto.set(Number(cat.id), idRemotoCat);
+        }
+      }
+
+      // 4. Sincronizar deudas usando UUID estable y guardando categoria_id y tarjeta_id
       for (const d of deudas) {
         const idClienteRemoto = mapaClienteLocalARemoto.get(Number(d.cliente_id)) || Number(d.cliente_id);
         const idTarjetaRemota = d.tarjeta_id ? (mapaTarjetaLocalARemoto.get(Number(d.tarjeta_id)) || null) : null;
+        const idCategoriaRemota = d.categoria_id ? (mapaCategoriaLocalARemoto.get(Number(d.categoria_id)) || null) : null;
+        const uuidDeuda = d.uuid || crypto.randomUUID();
 
-        // Comprobación de propiedad: el cliente debe pertenecer a este usuario
+        // Validar que el cliente pertenezca a este usuario
         const checkCli = await sql`SELECT id FROM clientes WHERE id = ${idClienteRemoto} AND usuario_id = ${usuarioId} LIMIT 1`;
         if (checkCli.length === 0) continue;
 
+        // Buscar por UUID estable
         const deudaExistente = await sql`
           SELECT id FROM deudas
-          WHERE cliente_id = ${idClienteRemoto}
-            AND monto_total = ${d.monto_total}
-            AND COALESCE(descripcion, '') = ${d.descripcion || ''}
-            AND fecha_registro = ${d.fecha_registro || new Date().toISOString().split('T')[0]}
+          WHERE uuid = ${uuidDeuda}
+             OR (cliente_id = ${idClienteRemoto} AND monto_total = ${d.monto_total} AND descripcion = ${d.descripcion || ''} AND fecha_registro = ${d.fecha_registro || new Date().toISOString().split('T')[0]})
           LIMIT 1
         `;
 
         if (deudaExistente.length > 0) {
           await sql`
             UPDATE deudas SET
+              monto_total = ${d.monto_total},
+              descripcion = ${d.descripcion || ''},
+              fecha_registro = ${d.fecha_registro || new Date().toISOString().split('T')[0]},
+              fecha_limite_pago = ${d.fecha_limite_pago || null},
+              categoria_id = ${idCategoriaRemota},
               tarjeta_id = ${idTarjetaRemota},
-              fecha_limite_pago = ${d.fecha_limite_pago || null}
+              uuid = COALESCE(uuid, ${uuidDeuda})
             WHERE id = ${deudaExistente[0].id}
           `;
         } else {
           await sql`
-            INSERT INTO deudas (cliente_id, tarjeta_id, monto_total, descripcion, fecha_registro, fecha_limite_pago)
+            INSERT INTO deudas (uuid, cliente_id, categoria_id, tarjeta_id, monto_total, descripcion, fecha_registro, fecha_limite_pago)
             VALUES (
+              ${uuidDeuda},
               ${idClienteRemoto},
+              ${idCategoriaRemota},
               ${idTarjetaRemota},
               ${d.monto_total},
               ${d.descripcion || ''},
@@ -661,27 +772,36 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         }
       }
 
-      // Sincronizar pagos (validando que el cliente pertenezca al usuario autenticado)
+      // 5. Sincronizar pagos usando UUID estable
       for (const p of pagos) {
         const idClienteRemoto = mapaClienteLocalARemoto.get(Number(p.cliente_id)) || Number(p.cliente_id);
+        const uuidPago = p.uuid || crypto.randomUUID();
 
         const checkCli = await sql`SELECT id FROM clientes WHERE id = ${idClienteRemoto} AND usuario_id = ${usuarioId} LIMIT 1`;
         if (checkCli.length === 0) continue;
 
         const pagoExistente = await sql`
           SELECT id FROM pagos
-          WHERE cliente_id = ${idClienteRemoto}
-            AND monto = ${p.monto}
-            AND metodo_pago = ${p.metodo_pago || 'efectivo'}
-            AND fecha_pago = ${p.fecha_pago || new Date().toISOString().split('T')[0]}
-            AND COALESCE(descripcion, '') = ${p.descripcion || ''}
+          WHERE uuid = ${uuidPago}
+             OR (cliente_id = ${idClienteRemoto} AND monto = ${p.monto} AND fecha_pago = ${p.fecha_pago || new Date().toISOString().split('T')[0]} AND COALESCE(descripcion, '') = ${p.descripcion || ''})
           LIMIT 1
         `;
 
-        if (pagoExistente.length === 0) {
+        if (pagoExistente.length > 0) {
           await sql`
-            INSERT INTO pagos (cliente_id, deuda_id, monto, metodo_pago, fecha_pago, descripcion)
+            UPDATE pagos SET
+              monto = ${p.monto},
+              metodo_pago = ${p.metodo_pago || 'efectivo'},
+              fecha_pago = ${p.fecha_pago || new Date().toISOString().split('T')[0]},
+              descripcion = ${p.descripcion || ''},
+              uuid = COALESCE(uuid, ${uuidPago})
+            WHERE id = ${pagoExistente[0].id}
+          `;
+        } else {
+          await sql`
+            INSERT INTO pagos (uuid, cliente_id, deuda_id, monto, metodo_pago, fecha_pago, descripcion)
             VALUES (
+              ${uuidPago},
               ${idClienteRemoto},
               null,
               ${p.monto},
@@ -693,35 +813,18 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         }
       }
 
-      // Sincronizar categorías personales
-      const categorias = body.categorias || [];
-      for (const cat of categorias) {
-        if (!cat.nombre) continue;
-        const catExistente = await sql`
-          SELECT id FROM categorias_deuda 
-          WHERE nombre = ${cat.nombre} AND usuario_id = ${usuarioId}
-          LIMIT 1
-        `;
-        if (catExistente.length === 0) {
-          await sql`
-            INSERT INTO categorias_deuda (usuario_id, nombre)
-            VALUES (${usuarioId}, ${cat.nombre})
-          `;
-        }
-      }
-
-      // P0-4: Devolver datos sincronizados actualizados ÚNICAMENTE del usuario autenticado
+      // 6. Devolver datos sincronizados actualizados ÚNICAMENTE del usuario autenticado con UUIDs
       const [clientesActualizados, tarjetasActualizadas, categoriasActualizadas, deudasActualizadas, pagosActualizados] = await Promise.all([
-        sql`SELECT id, usuario_id, nombre, telefono, tipo_deuda, tipo_cliente, token_compartir, fecha_creacion FROM clientes WHERE usuario_id = ${usuarioId}`,
-        sql`SELECT id, usuario_id, nombre_banco, tipo_tarjeta, alias_tarjeta, dia_corte, dia_limite_pago, color_personalizado, fecha_creacion FROM tarjetas WHERE usuario_id = ${usuarioId}`,
-        sql`SELECT id, usuario_id, nombre FROM categorias_deuda WHERE usuario_id = ${usuarioId}`,
-        sql`SELECT id, cliente_id, categoria_id, tarjeta_id, monto_total, descripcion, fecha_registro, fecha_limite_pago, fecha_creacion FROM deudas WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})`,
-        sql`SELECT id, cliente_id, deuda_id, monto, metodo_pago, fecha_pago, descripcion, fecha_creacion FROM pagos WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})`,
+        sql`SELECT id, uuid, usuario_id, nombre, telefono, tipo_deuda, tipo_cliente, token_compartir, fecha_creacion FROM clientes WHERE usuario_id = ${usuarioId}`,
+        sql`SELECT id, uuid, usuario_id, nombre_banco, tipo_tarjeta, alias_tarjeta, dia_corte, dia_limite_pago, color_personalizado, fecha_creacion FROM tarjetas WHERE usuario_id = ${usuarioId}`,
+        sql`SELECT id, uuid, usuario_id, nombre FROM categorias_deuda WHERE usuario_id = ${usuarioId}`,
+        sql`SELECT id, uuid, cliente_id, categoria_id, tarjeta_id, monto_total, descripcion, fecha_registro, fecha_limite_pago, fecha_creacion FROM deudas WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})`,
+        sql`SELECT id, uuid, cliente_id, deuda_id, monto, metodo_pago, fecha_pago, descripcion, fecha_creacion FROM pagos WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})`,
       ]);
 
       return respuestaJSON(200, {
         success: true,
-        mensaje: 'Datos sincronizados exitosamente con Neon PostgreSQL.',
+        mensaje: 'Datos sincronizados exitosamente con Neon PostgreSQL con UUIDs estables.',
         timestamp: new Date().toISOString(),
         datos: {
           clientes: clientesActualizados,
@@ -766,7 +869,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       return respuestaJSON(200, { success: true, mensaje: 'Cliente eliminado correctamente en Neon' });
     }
 
-    // P0-3: Eliminar cuenta con validación estricta de identidad (solo el usuario autenticado puede eliminar su propia cuenta)
+    // P0-3: Eliminar cuenta con validación estricta de identidad
     if (
       (recurso === 'usuarios' && subrecurso && event.httpMethod === 'DELETE') ||
       (recurso === 'auth' && subrecurso === 'account' && event.httpMethod === 'DELETE')

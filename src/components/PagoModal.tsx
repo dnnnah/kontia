@@ -105,6 +105,7 @@ export default function PagoModal({
     setCargando(true);
     try {
       await db.pagos.add({
+        uuid: crypto.randomUUID(),
         cliente_id: idClienteActivo,
         deuda_id: deudaId ? Number(deudaId) : undefined,
         monto: montoNum,
