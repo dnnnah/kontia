@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import { X, User, Lock, KeyRound, Mail } from 'lucide-react';
+import { X, User, Lock, KeyRound, Mail, AlertTriangle, Trash2 } from 'lucide-react';
 import { db } from '../db';
 import { Usuario } from '../types';
+import { useAuth } from '../context/AuthContext';
 
 interface Props {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }: Props) {
+  const { eliminarCuenta } = useAuth();
   const [nombre, setNombre] = useState('');
   const [apellido, setApellido] = useState('');
   const [usuario, setUsuario] = useState('');
@@ -19,6 +21,7 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
   const [confirmarContrasena, setConfirmarContrasena] = useState('');
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
+  const [eliminando, setEliminando] = useState(false);
 
   const esEdicion = Boolean(usuarioActual && usuarioActual.id);
 
@@ -77,6 +80,9 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
           correo: correo.trim().toLowerCase(),
           contrasena,
         });
+        import('../services/syncService').then(({ sincronizarConNube }) => {
+          sincronizarConNube().catch(() => {});
+        });
       } else {
         await db.usuarios.add({
           nombre: nombre.trim(),
@@ -91,6 +97,24 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
       if (onSaved) onSaved();
     } finally {
       setCargando(false);
+    }
+  }
+
+  async function handleEliminarCuenta() {
+    if (!usuarioActual?.id) return;
+    const seguro = window.confirm(
+      `¿Estás seguro de que deseas eliminar tu cuenta permanentemente?\n\nEsta acción eliminará de inmediato tu usuario, todos tus clientes, deudas, abonos y tarjetas asociadas tanto en este dispositivo como en la nube (Neon PostgreSQL).\n\nEsta acción NO se puede deshacer.`
+    );
+    if (!seguro) return;
+
+    setEliminando(true);
+    try {
+      await eliminarCuenta();
+      onClose();
+    } catch (err) {
+      console.error('Error al eliminar cuenta:', err);
+      setError('Ocurrió un error al intentar eliminar la cuenta.');
+      setEliminando(false);
     }
   }
 
@@ -228,6 +252,29 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
             </button>
           </div>
         </form>
+
+        {esEdicion && (
+          <div className="mt-5 pt-4 border-t border-slate-200/80">
+            <div className="p-3.5 bg-red-50/80 rounded-2xl border border-red-200/80 space-y-2">
+              <div className="flex items-center gap-1.5 text-status-danger text-xs font-bold">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Zona de peligro</span>
+              </div>
+              <p className="text-[11px] text-muted leading-tight">
+                Eliminar tu cuenta borrará permanentemente todos tus clientes, deudas, abonos y tarjetas registradas tanto en este dispositivo como en la nube.
+              </p>
+              <button
+                type="button"
+                onClick={handleEliminarCuenta}
+                disabled={eliminando}
+                className="w-full py-2 px-3 rounded-xl bg-status-danger text-white text-xs font-bold hover:bg-red-700 transition shadow-xs flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{eliminando ? 'Eliminando cuenta...' : 'Eliminar mi cuenta permanentemente'}</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
