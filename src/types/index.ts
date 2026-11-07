@@ -29,7 +29,8 @@ export interface Usuario {
   apellido: string;
   usuario: string; // Nombre de usuario para login
   correo: string;  // Correo para recuperación de contraseña
-  contrasena: string;
+  contrasena?: string; // Opcional, nunca almacenado en texto plano en la sesión activa
+  token?: string;     // Token de sesión autenticado firmado por el servidor
   fecha_creacion: string;
 }
 

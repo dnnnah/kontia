@@ -47,8 +47,7 @@ describe('kontia PWA App - Autenticación y Gate', () => {
 
     expect(screen.getByText(/recuperar contraseña/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText('tu@correo.com')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Nombre')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Apellido')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /solicitar código/i })).toBeInTheDocument();
   });
 
   it('accede al dashboard completo cuando el usuario tiene una sesión activa', async () => {

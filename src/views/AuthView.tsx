@@ -5,7 +5,7 @@ import { Lock, Mail, User, ShieldCheck, KeyRound, ArrowRight, Eye, EyeOff } from
 type ModoAuth = 'login' | 'registro' | 'recuperar';
 
 export default function AuthView() {
-  const { iniciarSesion, registrarse, recuperarContrasena } = useAuth();
+  const { iniciarSesion, registrarse, solicitarCodigoRecuperacion, recuperarContrasena } = useAuth();
 
   const [modo, setModo] = useState<ModoAuth>('login');
   const [error, setError] = useState<string | null>(null);
@@ -25,12 +25,13 @@ export default function AuthView() {
   const [regPassword, setRegPassword] = useState('');
   const [regPasswordConfirm, setRegPasswordConfirm] = useState('');
 
-  // Formulario Recuperar
+  // Formulario Recuperación en Dos Pasos (P0-2)
+  const [pasoRecuperar, setPasoRecuperar] = useState<1 | 2>(1);
   const [recCorreo, setRecCorreo] = useState('');
-  const [recNombre, setRecNombre] = useState('');
-  const [recApellido, setRecApellido] = useState('');
+  const [recCodigo, setRecCodigo] = useState('');
   const [recNuevaPassword, setRecNuevaPassword] = useState('');
   const [recNuevaPasswordConfirm, setRecNuevaPasswordConfirm] = useState('');
+  const [codigoDemoHint, setCodigoDemoHint] = useState<string | null>(null);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -58,6 +59,11 @@ export default function AuthView() {
       return;
     }
 
+    if (regPassword.length < 4) {
+      setError('La contraseña debe tener al menos 4 caracteres.');
+      return;
+    }
+
     setCargando(true);
     try {
       const res = await registrarse({
@@ -76,6 +82,30 @@ export default function AuthView() {
     }
   }
 
+  async function handleSolicitarCodigo(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setMensajeExito(null);
+    setCodigoDemoHint(null);
+    setCargando(true);
+
+    try {
+      const res = await solicitarCodigoRecuperacion(recCorreo);
+      if (!res.success) {
+        setError(res.error || 'No se pudo generar el código.');
+      } else {
+        setPasoRecuperar(2);
+        setMensajeExito('Código de verificación de 6 dígitos generado.');
+        if (res.demoCodigo) {
+          setCodigoDemoHint(res.demoCodigo);
+          setRecCodigo(res.demoCodigo);
+        }
+      }
+    } finally {
+      setCargando(false);
+    }
+  }
+
   async function handleRecuperar(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -86,20 +116,21 @@ export default function AuthView() {
       return;
     }
 
+    if (recNuevaPassword.length < 4) {
+      setError('La contraseña debe tener al menos 4 caracteres.');
+      return;
+    }
+
     setCargando(true);
     try {
-      const res = await recuperarContrasena({
-        correo: recCorreo,
-        nombre: recNombre,
-        apellido: recApellido,
-        nuevaContrasena: recNuevaPassword,
-      });
+      const res = await recuperarContrasena(recCorreo, recCodigo, recNuevaPassword);
 
       if (!res.success) {
         setError(res.error || 'No se pudo restablecer la contraseña.');
       } else {
-        setMensajeExito('¡Contraseña restablecida con éxito! Ya puedes iniciar sesión.');
+        setMensajeExito('Contraseña restablecida exitosamente. Ya puedes iniciar sesión.');
         setModo('login');
+        setPasoRecuperar(1);
         setLoginIdentificador(recCorreo);
         setLoginPassword(recNuevaPassword);
       }
@@ -160,13 +191,16 @@ export default function AuthView() {
             <div className="mb-6 flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold text-primary">Recuperar Contraseña</h2>
-                <p className="text-[11px] text-muted">Ingresa tus datos registrados</p>
+                <p className="text-[11px] text-muted">
+                  {pasoRecuperar === 1 ? 'Paso 1: Solicitar código de verificación' : 'Paso 2: Confirmar código y nueva contraseña'}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => {
                   setModo('login');
                   setError(null);
+                  setPasoRecuperar(1);
                 }}
                 className="text-xs font-semibold text-blue-600 hover:text-blue-800 transition"
               >
@@ -212,6 +246,7 @@ export default function AuthView() {
                     type="button"
                     onClick={() => {
                       setModo('recuperar');
+                      setPasoRecuperar(1);
                       setError(null);
                     }}
                     className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 transition"
@@ -242,7 +277,7 @@ export default function AuthView() {
               <button
                 type="submit"
                 disabled={cargando}
-                className="w-full py-2.5 rounded-xl bg-primary text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition disabled:opacity-50 flex items-center justify-center gap-2 shadow-xs"
+                className="w-full py-2.5 rounded-xl bg-primary text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition disabled:opacity-50 flex items-center justify-center gap-2 shadow-xs cursor-pointer"
               >
                 <span>{cargando ? 'Verificando...' : 'Entrar a mi Cuenta'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -306,7 +341,7 @@ export default function AuthView() {
                     className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
                   />
                 </div>
-                <p className="text-[10px] text-muted mt-0.5">Se usará para recuperar tu contraseña si la olvidas.</p>
+                <p className="text-[10px] text-muted mt-0.5">Se usará para recuperar tu contraseña con código de un solo uso.</p>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
@@ -337,7 +372,7 @@ export default function AuthView() {
               <button
                 type="submit"
                 disabled={cargando}
-                className="w-full mt-2 py-2.5 rounded-xl bg-primary text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition disabled:opacity-50 flex items-center justify-center gap-2 shadow-xs"
+                className="w-full mt-2 py-2.5 rounded-xl bg-primary text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition disabled:opacity-50 flex items-center justify-center gap-2 shadow-xs cursor-pointer"
               >
                 <span>{cargando ? 'Registrando...' : 'Crear Cuenta y Comenzar'}</span>
                 <ShieldCheck className="w-4 h-4" />
@@ -345,83 +380,118 @@ export default function AuthView() {
             </form>
           )}
 
-          {/* 3. VISTA DE RECUPERACIÓN DE CONTRASEÑA */}
+          {/* 3. VISTA DE RECUPERACIÓN DE CONTRASEÑA EN DOS PASOS (P0-2) */}
           {modo === 'recuperar' && (
-            <form onSubmit={handleRecuperar} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-primary mb-1">Correo Electrónico Registrado *</label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-muted absolute left-3 top-2.5" />
-                  <input
-                    type="email"
-                    required
-                    value={recCorreo}
-                    onChange={(e) => setRecCorreo(e.target.value)}
-                    placeholder="tu@correo.com"
-                    className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
-                  />
-                </div>
-              </div>
+            <div className="space-y-4">
+              {pasoRecuperar === 1 ? (
+                <form onSubmit={handleSolicitarCodigo} className="space-y-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-primary mb-1">
+                      Correo Electrónico Registrado *
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-muted absolute left-3 top-2.5" />
+                      <input
+                        type="email"
+                        required
+                        value={recCorreo}
+                        onChange={(e) => setRecCorreo(e.target.value)}
+                        placeholder="tu@correo.com"
+                        className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+                      />
+                    </div>
+                    <p className="text-[10px] text-muted mt-1">
+                      Te enviaremos un código de verificación de 6 dígitos con vigencia de 15 minutos para comprobar el acceso a tu cuenta.
+                    </p>
+                  </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-semibold text-primary mb-1">Nombre Registrado *</label>
-                  <input
-                    type="text"
-                    required
-                    value={recNombre}
-                    onChange={(e) => setRecNombre(e.target.value)}
-                    placeholder="Nombre"
-                    className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-primary mb-1">Apellido Registrado *</label>
-                  <input
-                    type="text"
-                    required
-                    value={recApellido}
-                    onChange={(e) => setRecApellido(e.target.value)}
-                    placeholder="Apellido"
-                    className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
-                  />
-                </div>
-              </div>
+                  <button
+                    type="submit"
+                    disabled={cargando}
+                    className="w-full mt-2 py-2.5 rounded-xl bg-primary text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition disabled:opacity-50 flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                  >
+                    <span>{cargando ? 'Generando código...' : 'Solicitar Código de Verificación'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleRecuperar} className="space-y-3.5">
+                  {codigoDemoHint && (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
+                      <div>
+                        <span className="font-bold block">Código de verificación (Demo):</span>
+                        <span className="font-mono text-base font-extrabold tracking-widest text-amber-950">
+                          {codigoDemoHint}
+                        </span>
+                      </div>
+                      <span className="text-[10px] bg-amber-200/70 text-amber-800 px-2 py-0.5 rounded font-semibold">
+                        Vigencia: 15 min
+                      </span>
+                    </div>
+                  )}
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-semibold text-primary mb-1">Nueva Contraseña *</label>
-                  <input
-                    type="password"
-                    required
-                    value={recNuevaPassword}
-                    onChange={(e) => setRecNuevaPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-primary mb-1">Confirmar Nueva *</label>
-                  <input
-                    type="password"
-                    required
-                    value={recNuevaPasswordConfirm}
-                    onChange={(e) => setRecNuevaPasswordConfirm(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
-                  />
-                </div>
-              </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-primary mb-1">
+                      Código de Verificación (6 dígitos) *
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="w-4 h-4 text-muted absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        required
+                        maxLength={6}
+                        value={recCodigo}
+                        onChange={(e) => setRecCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="123456"
+                        className="w-full pl-9 pr-3 py-2 text-base font-bold tracking-widest font-mono rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary text-center"
+                      />
+                    </div>
+                  </div>
 
-              <button
-                type="submit"
-                disabled={cargando}
-                className="w-full mt-2 py-2.5 rounded-xl bg-primary text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition disabled:opacity-50 flex items-center justify-center gap-2 shadow-xs"
-              >
-                <KeyRound className="w-4 h-4" />
-                <span>{cargando ? 'Restableciendo...' : 'Restablecer Contraseña'}</span>
-              </button>
-            </form>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-primary mb-1">Nueva Contraseña *</label>
+                      <input
+                        type="password"
+                        required
+                        value={recNuevaPassword}
+                        onChange={(e) => setRecNuevaPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-primary mb-1">Confirmar Nueva *</label>
+                      <input
+                        type="password"
+                        required
+                        value={recNuevaPasswordConfirm}
+                        onChange={(e) => setRecNuevaPasswordConfirm(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={cargando}
+                    className="w-full mt-2 py-2.5 rounded-xl bg-primary text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition disabled:opacity-50 flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>{cargando ? 'Restableciendo...' : 'Restablecer Contraseña'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPasoRecuperar(1)}
+                    className="w-full text-center text-xs text-muted hover:text-primary transition"
+                  >
+                    ¿No recibiste el código? Solicitar uno nuevo
+                  </button>
+                </form>
+              )}
+            </div>
           )}
         </div>
 
