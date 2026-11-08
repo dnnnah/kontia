@@ -8,6 +8,7 @@ import { formatearMoneda, calcularResumenTarjeta } from '../utils/calculations';
 import { calcularCicloTarjeta } from '../utils/cardBilling';
 import TarjetaModal from '../components/TarjetaModal';
 import VisualCreditCard from '../components/VisualCreditCard';
+import { eliminarTarjetaLocal } from '../services/syncService';
 
 export default function TarjetasView() {
   const { usuarioActual } = useAuth();
@@ -37,7 +38,7 @@ export default function TarjetasView() {
 
   async function handleEliminar(id?: number) {
     if (!id || !confirm('¿Deseas eliminar esta tarjeta? Las deudas asociadas permanecerán registradas.')) return;
-    await db.tarjetas.delete(id);
+    await eliminarTarjetaLocal(id);
   }
 
   function handleAbrirEditar(t: Tarjeta) {

@@ -18,6 +18,7 @@ import {
   Globe,
   Plus,
   Trash2,
+  CheckCircle2,
 } from 'lucide-react';
 import { db } from '../db';
 import { Cliente } from '../types';
@@ -72,6 +73,14 @@ export default function DashboardView() {
 
   const metricas = calcularMetricasDashboard(clientes.length, deudas, pagos);
   const desgloseMetodos = calcularDesgloseMetodosPago(pagos);
+
+  const categoriasDb = useLiveQuery(() => db.categorias_deuda.toArray(), []) || [];
+  const tiposDisponibles = Array.from(
+    new Set([
+      ...categoriasDb.map((c) => c.nombre),
+      ...clientes.map((c) => c.tipo_deuda || c.tipo_cliente || '').filter(Boolean),
+    ])
+  ).filter(Boolean);
 
   const tarjetasAlerta = tarjetas
     .filter((t) => t.tipo_tarjeta === 'credito' && t.dia_corte)
@@ -168,6 +177,23 @@ export default function DashboardView() {
           </div>
         )}
 
+        {metricas.adeudoPendienteGeneral <= 0 && metricas.deudaTotalHistorica > 0 && (
+          <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-100 text-status-success flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-emerald-950">Cartera 100% al corriente</p>
+                <p className="text-xs text-emerald-700">Todos los adeudos registrados han sido saldados y liquidados en su totalidad.</p>
+              </div>
+            </div>
+            <span className="px-3 py-1 rounded-full text-xs font-bold bg-white text-status-success border border-emerald-200 shadow-2xs">
+              0 adeudos pendientes
+            </span>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
             <div className="flex items-center justify-between text-muted text-xs font-semibold">
@@ -196,10 +222,26 @@ export default function DashboardView() {
           <div className="bg-card p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs">
             <div className="flex items-center justify-between text-muted text-xs font-semibold">
               <span>Saldo por Cobrar</span>
-              <div className="w-7 h-7 rounded-lg bg-amber-50 flex items-center justify-center text-status-warning"><Wallet className="w-4 h-4" /></div>
+              <div
+                className={`w-7 h-7 rounded-lg ${
+                  metricas.adeudoPendienteGeneral <= 0 ? 'bg-emerald-50 text-status-success' : 'bg-amber-50 text-status-warning'
+                } flex items-center justify-center`}
+              >
+                <Wallet className="w-4 h-4" />
+              </div>
             </div>
-            <p className="text-2xl sm:text-3xl font-extrabold text-status-danger mt-3 tracking-tight">{formatearMoneda(metricas.adeudoPendienteGeneral)}</p>
-            <p className="text-[11px] text-muted mt-0.5">Pendiente de pago</p>
+            <p
+              className={`text-2xl sm:text-3xl font-extrabold ${
+                metricas.adeudoPendienteGeneral <= 0 ? 'text-status-success' : 'text-status-danger'
+              } mt-3 tracking-tight`}
+            >
+              {formatearMoneda(Math.max(0, metricas.adeudoPendienteGeneral))}
+            </p>
+            <p className="text-[11px] text-muted mt-0.5">
+              {metricas.adeudoPendienteGeneral <= 0 && metricas.deudaTotalHistorica > 0
+                ? 'Liquidado al 100%'
+                : 'Pendiente de pago'}
+            </p>
           </div>
         </div>
 
@@ -324,6 +366,7 @@ export default function DashboardView() {
           hayFiltrosActivos={hayFiltrosActivos}
           totalFiltrados={clientesFiltrados.length}
           onNuevoCliente={() => { setClienteParaEditar(null); setModalClienteOpen(true); }}
+          tiposDisponibles={tiposDisponibles}
         />
 
         {clientesFiltrados.length === 0 ? (

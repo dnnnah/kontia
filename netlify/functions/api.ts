@@ -217,17 +217,6 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const nuevoUsuario = insertados[0];
       const token = crearTokenSesion(Number(nuevoUsuario.id));
 
-      // Inicializar categorías por defecto para este usuario en Neon con UUIDs estables
-      await sql`
-        INSERT INTO categorias_deuda (uuid, usuario_id, nombre)
-        VALUES 
-          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Préstamo de dinero'),
-          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Compra con tarjeta'),
-          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Pago de servicio'),
-          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Venta / Producto'),
-          (${crypto.randomUUID()}, ${nuevoUsuario.id}, 'Otro')
-      `;
-
       return respuestaJSON(201, {
         success: true,
         token,

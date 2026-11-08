@@ -77,16 +77,48 @@ export default function PagoModal({
   const saldoPendienteCalculado = Math.max(0, totalDeudaCalculada - totalPagadoCalculado);
   const saldoMostrar = saldoPendienteProp !== undefined ? saldoPendienteProp : saldoPendienteCalculado;
 
+  // Abonos específicos a la deuda seleccionada
+  const abonosDeudaSeleccionada = deudaId
+    ? pagosCliente.filter((p) => p.deuda_id === Number(deudaId)).reduce((acc, p) => acc + (p.monto || 0), 0)
+    : 0;
+
+  const saldoDeudaSeleccionada = deudaSeleccionadaObj
+    ? Math.max(0, deudaSeleccionadaObj.monto_total - abonosDeudaSeleccionada)
+    : 0;
+
+  // Límite estricto: no se puede abonar más de lo que se debe
+  const maximoAbonable = deudaId ? saldoDeudaSeleccionada : saldoMostrar;
+
+  const montoNum = parseFloat(monto);
+  const excedeMonto = !isNaN(montoNum) && montoNum > maximoAbonable;
+  const esInvalido = isNaN(montoNum) || montoNum <= 0 || excedeMonto || maximoAbonable <= 0;
+
   if (!isOpen) return null;
 
   function handleDeudaChange(idSeleccionada: string) {
     setDeudaId(idSeleccionada);
-    if (idSeleccionada && !descripcion.trim()) {
+    if (idSeleccionada) {
       const deudaObj = deudas.find((d) => d.id === Number(idSeleccionada));
       if (deudaObj) {
-        setDescripcion(`Abono a: ${deudaObj.descripcion}`);
+        if (!descripcion.trim()) {
+          setDescripcion(`Abono a: ${deudaObj.descripcion}`);
+        }
         if (deudaObj.tarjeta_id) {
           setTarjetaId(String(deudaObj.tarjeta_id));
+        }
+
+        const abonosDeuda = pagosCliente
+          .filter((p) => p.deuda_id === deudaObj.id)
+          .reduce((acc, p) => acc + (p.monto || 0), 0);
+        const pendienteDeuda = Math.max(0, deudaObj.monto_total - abonosDeuda);
+
+        if (deudaObj.categoria_id) {
+          db.categorias_deuda.get(deudaObj.categoria_id).then((cat) => {
+            if (cat?.pago_predeterminado && (!monto || monto === '0')) {
+              const sugerido = Math.min(cat.pago_predeterminado, pendienteDeuda);
+              if (sugerido > 0) setMonto(sugerido.toFixed(2));
+            }
+          });
         }
       }
     }
@@ -102,6 +134,11 @@ export default function PagoModal({
     const montoNum = parseFloat(monto);
     if (isNaN(montoNum) || montoNum <= 0) return;
 
+    if (montoNum > maximoAbonable) {
+      alert(`No se puede abonar más de lo que se debe. El monto máximo permitido es ${formatearMoneda(maximoAbonable)}.`);
+      return;
+    }
+
     setCargando(true);
     try {
       await db.pagos.add({
@@ -114,6 +151,10 @@ export default function PagoModal({
         descripcion: descripcion.trim() || undefined,
         fecha_creacion: new Date().toISOString(),
       });
+
+      // P2: Eliminar conceptos una vez la cuenta esté completamente pagada
+      const { purgarConceptosCuentaPagada } = await import('../db');
+      await purgarConceptosCuentaPagada(idClienteActivo);
 
       setMonto('');
       setDeudaId('');
@@ -181,16 +222,42 @@ export default function PagoModal({
           ) : null}
 
           <div>
-            <label className="block text-xs font-semibold text-primary mb-1">Monto a Abonar ($) *</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-semibold text-primary">Monto a Abonar ($) *</label>
+              {maximoAbonable > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMonto(maximoAbonable.toFixed(2))}
+                  className="text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-lg border border-emerald-200 transition"
+                >
+                  Abonar saldo total ({formatearMoneda(maximoAbonable)})
+                </button>
+              )}
+            </div>
             <input
               type="number"
               step="0.01"
               required
+              max={maximoAbonable > 0 ? maximoAbonable : undefined}
               value={monto}
               onChange={(e) => setMonto(e.target.value)}
               placeholder="0.00"
-              className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-bold text-status-success"
+              className={`w-full px-3 py-2 text-sm rounded-xl border focus:outline-none focus:ring-2 font-bold ${
+                excedeMonto
+                  ? 'border-red-300 text-status-danger focus:ring-red-500 bg-red-50/50'
+                  : 'border-slate-200 text-status-success focus:ring-primary'
+              }`}
             />
+            {excedeMonto && (
+              <p className="text-[11px] font-semibold text-status-danger mt-1">
+                No puedes abonar más de lo que se debe. El monto máximo permitido es {formatearMoneda(maximoAbonable)}.
+              </p>
+            )}
+            {maximoAbonable <= 0 && (
+              <p className="text-[11px] font-semibold text-status-success mt-1">
+                Esta cuenta no tiene adeudos pendientes.
+              </p>
+            )}
           </div>
 
           <div>
@@ -304,7 +371,7 @@ export default function PagoModal({
             </button>
             <button
               type="submit"
-              disabled={cargando}
+              disabled={cargando || esInvalido}
               className="px-5 py-2 text-xs font-bold rounded-xl bg-status-success text-white hover:bg-emerald-700 transition disabled:opacity-50 shadow-xs"
             >
               {cargando ? 'Guardando...' : 'Registrar Abono'}

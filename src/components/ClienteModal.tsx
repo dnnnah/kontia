@@ -13,14 +13,7 @@ interface Props {
   onUpdated?: () => void;
 }
 
-const TIPOS_DEUDA: TipoDeuda[] = [
-  'Préstamo personal',
-  'Compra con tarjeta',
-  'Servicio compartido',
-  'Venta / Negocio',
-  'Familiar',
-  'Otro',
-];
+
 
 export default function ClienteModal({
   isOpen,
@@ -159,25 +152,23 @@ export default function ClienteModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-primary mb-1">Tipo de Deuda *</label>
-            <select
+            <label className="block text-xs font-semibold text-primary mb-1">Concepto / Tipo de Cuenta *</label>
+            <input
+              type="text"
+              required
               value={tipoDeuda}
               onChange={(e) => setTipoDeuda(e.target.value)}
+              placeholder="Ej. Préstamo personal, Renta, Servicios..."
               className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-primary font-medium"
-            >
-              {TIPOS_DEUDA.map((tipo) => (
-                <option key={tipo} value={tipo}>
-                  {tipo}
-                </option>
-              ))}
-              {categoriasUsuario
-                .filter((cat: CategoriaDeuda) => !TIPOS_DEUDA.includes(cat.nombre as any))
-                .map((cat: CategoriaDeuda) => (
-                  <option key={cat.id} value={cat.nombre}>
-                    {cat.nombre}
-                  </option>
+              list="conceptos-sugeridos-cliente"
+            />
+            {categoriasUsuario.length > 0 && (
+              <datalist id="conceptos-sugeridos-cliente">
+                {categoriasUsuario.map((cat: CategoriaDeuda) => (
+                  <option key={cat.id} value={cat.nombre} />
                 ))}
-            </select>
+              </datalist>
+            )}
           </div>
 
           <div className="pt-2 flex justify-end gap-2.5">
