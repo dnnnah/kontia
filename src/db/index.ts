@@ -94,3 +94,38 @@ export async function limpiarDatosLocalesSesion(): Promise<void> {
     db.eliminaciones_pendientes.clear(),
   ]);
 }
+
+export const USUARIO_PRUEBA_LOCAL: Usuario = {
+  nombre: 'Usuario',
+  apellido: 'Prueba',
+  usuario: 'prueba',
+  correo: 'prueba@kontia.local',
+  contrasena: 'prueba',
+  es_local: true,
+  fecha_creacion: '2026-01-01T00:00:00.000Z',
+};
+
+/**
+ * Asegura la existencia de la cuenta de prueba exclusivamente local en Dexie (IndexedDB)
+ */
+export async function asegurarCuentaPruebaLocal(): Promise<Usuario> {
+  const existentes = await db.usuarios.toArray();
+  const usuarioPrueba = existentes.find(
+    (u) => u.usuario === 'prueba' || u.correo === 'prueba@kontia.local'
+  );
+
+  if (usuarioPrueba) {
+    if (!usuarioPrueba.contrasena || !usuarioPrueba.es_local) {
+      await db.usuarios.update(usuarioPrueba.id!, {
+        contrasena: 'prueba',
+        es_local: true,
+      });
+      usuarioPrueba.contrasena = 'prueba';
+      usuarioPrueba.es_local = true;
+    }
+    return usuarioPrueba;
+  }
+
+  const id = await db.usuarios.add(USUARIO_PRUEBA_LOCAL);
+  return { ...USUARIO_PRUEBA_LOCAL, id: Number(id) };
+}

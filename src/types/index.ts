@@ -32,6 +32,7 @@ export interface Usuario {
   contrasena?: string; // Opcional, nunca almacenado en texto plano en la sesión activa
   token?: string;     // Token de sesión autenticado firmado por el servidor
   hash_local?: string; // Verificador criptográfico local para autenticación offline segura
+  es_local?: boolean;  // Indica si la cuenta es estrictamente local (modo prueba/offline)
   fecha_creacion: string;
 }
 

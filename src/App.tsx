@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, CreditCard, User, LogOut } from 'lucide-react';
-import { inicializarCategoriasPorDefecto } from './db';
+import { inicializarCategoriasPorDefecto, asegurarCuentaPruebaLocal } from './db';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import DashboardView from './views/DashboardView';
 import ClienteDetalleView from './views/ClienteDetalleView';
@@ -239,6 +239,7 @@ function AppGate() {
 export default function App() {
   useEffect(() => {
     inicializarCategoriasPorDefecto();
+    asegurarCuentaPruebaLocal().catch(() => {});
 
     // Sincronización inicial y al recuperar conexión a internet
     const sync = () => {

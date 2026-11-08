@@ -50,6 +50,13 @@ export async function sincronizarConNube(): Promise<SyncResult> {
       };
     }
 
+    if (usuario.es_local || usuario.correo?.endsWith('.local') || usuario.usuario === 'prueba') {
+      return {
+        success: true,
+        message: 'Cuenta de prueba local: los registros se conservan exclusivamente en este dispositivo.',
+      };
+    }
+
     const token = obtenerTokenAutenticacion();
     const clientes = todosClientes.filter((c) => !c.usuario_id || c.usuario_id === usuario.id);
     const clienteIdsSet = new Set(clientes.map((c) => c.id).filter(Boolean));
