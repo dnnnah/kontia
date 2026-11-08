@@ -31,6 +31,7 @@ export interface Usuario {
   correo: string;  // Correo para recuperación de contraseña
   contrasena?: string; // Opcional, nunca almacenado en texto plano en la sesión activa
   token?: string;     // Token de sesión autenticado firmado por el servidor
+  hash_local?: string; // Verificador criptográfico local para autenticación offline segura
   fecha_creacion: string;
 }
 
@@ -51,6 +52,7 @@ export interface CategoriaDeuda {
   uuid?: string;
   usuario_id?: number;
   nombre: string;
+  pago_predeterminado?: number;
 }
 
 export interface Tarjeta {
@@ -96,7 +98,7 @@ export interface Pago {
 
 export interface EliminacionPendiente {
   id?: number;
-  tabla: 'deudas' | 'pagos' | 'clientes';
+  tabla: 'deudas' | 'pagos' | 'clientes' | 'tarjetas';
   uuid: string;
   fecha: string;
 }

@@ -119,31 +119,51 @@ export default function DashboardCharts({ clientes, deudas, pagos }: Props) {
             <span className="flex items-center gap-1.5 text-status-success font-semibold">
               <span className="w-2.5 h-2.5 rounded-sm bg-status-success" /> Abonos: {formatearMoneda(totalPagosPeriodo)}
             </span>
+            {saldoTotalCobrar <= 0 && totalHistoricoDeuda > 0 && (
+              <span className="text-[10px] font-bold text-status-success bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">
+                Al corriente
+              </span>
+            )}
           </div>
 
-          <div className="mt-5 flex items-end justify-between gap-2 h-44 pt-4 border-b border-slate-100">
-            {mesesData.map((m, idx) => {
-              const altoDeuda = Math.max(m.deudas > 0 ? 6 : 0, (m.deudas / maxMonto) * 100);
-              const altoPago = Math.max(m.pagos > 0 ? 6 : 0, (m.pagos / maxMonto) * 100);
+          <div className="relative mt-6 pt-4 border-b border-slate-100">
+            {/* Líneas guía sutiles de fondo */}
+            <div className="absolute inset-x-0 top-0 h-36 flex flex-col justify-between pointer-events-none opacity-40">
+              <div className="border-b border-dashed border-slate-200 w-full" />
+              <div className="border-b border-dashed border-slate-200 w-full" />
+              <div className="border-b border-dashed border-slate-200 w-full" />
+            </div>
 
-              return (
-                <div key={idx} className="flex-1 flex flex-col items-center h-full justify-end group">
-                  <div className="w-full flex items-end justify-center gap-1 h-32">
-                    <div
-                      style={{ height: `${altoDeuda}%` }}
-                      title={`Deuda en ${m.label}: ${formatearMoneda(m.deudas)}`}
-                      className="w-1/2 max-w-[14px] bg-red-400 rounded-t-sm group-hover:bg-red-500 transition"
-                    />
-                    <div
-                      style={{ height: `${altoPago}%` }}
-                      title={`Abono en ${m.label}: ${formatearMoneda(m.pagos)}`}
-                      className="w-1/2 max-w-[14px] bg-emerald-500 rounded-t-sm group-hover:bg-emerald-600 transition"
-                    />
+            <div className="flex items-end justify-between gap-1 sm:gap-2 h-44 relative z-10">
+              {mesesData.map((m, idx) => {
+                const altoDeuda = Math.max(m.deudas > 0 ? 6 : 0, (m.deudas / maxMonto) * 100);
+                const altoPago = Math.max(m.pagos > 0 ? 6 : 0, (m.pagos / maxMonto) * 100);
+                const barWidthClass = periodo === 3 ? 'w-5 sm:w-7 max-w-[32px]' : 'w-2 sm:w-3 max-w-[14px]';
+
+                return (
+                  <div key={idx} className="flex-1 flex flex-col items-center h-full justify-end relative group">
+                    {/* Tooltip interactivo flotante */}
+                    <div className="opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-150 absolute -top-14 z-30 bg-slate-900/95 text-white text-[10px] py-1 px-2 rounded-lg shadow-md whitespace-nowrap text-center">
+                      <p className="font-bold">{m.label} {m.anio}</p>
+                      <p className="text-red-300">Deuda: {formatearMoneda(m.deudas)}</p>
+                      <p className="text-emerald-300">Abono: {formatearMoneda(m.pagos)}</p>
+                    </div>
+
+                    <div className={`w-full flex items-end justify-center ${periodo === 3 ? 'gap-1.5 sm:gap-2' : 'gap-0.5 sm:gap-1'} h-36`}>
+                      <div
+                        style={{ height: `${altoDeuda}%` }}
+                        className={`${barWidthClass} bg-red-400 rounded-t-md group-hover:bg-red-500 transition-all duration-300 shadow-2xs`}
+                      />
+                      <div
+                        style={{ height: `${altoPago}%` }}
+                        className={`${barWidthClass} bg-emerald-500 rounded-t-md group-hover:bg-emerald-600 transition-all duration-300 shadow-2xs`}
+                      />
+                    </div>
+                    <span className="text-[10px] text-muted mt-2 font-medium truncate max-w-full">{m.label}</span>
                   </div>
-                  <span className="text-[10px] text-muted mt-2 font-medium truncate max-w-full">{m.label}</span>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

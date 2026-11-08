@@ -31,7 +31,6 @@ export default function AuthView() {
   const [recCodigo, setRecCodigo] = useState('');
   const [recNuevaPassword, setRecNuevaPassword] = useState('');
   const [recNuevaPasswordConfirm, setRecNuevaPasswordConfirm] = useState('');
-  const [codigoDemoHint, setCodigoDemoHint] = useState<string | null>(null);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -59,8 +58,8 @@ export default function AuthView() {
       return;
     }
 
-    if (regPassword.length < 4) {
-      setError('La contraseña debe tener al menos 4 caracteres.');
+    if (regPassword.length < 8) {
+      setError('La contraseña debe tener al menos 8 caracteres.');
       return;
     }
 
@@ -86,7 +85,6 @@ export default function AuthView() {
     e.preventDefault();
     setError(null);
     setMensajeExito(null);
-    setCodigoDemoHint(null);
     setCargando(true);
 
     try {
@@ -95,11 +93,7 @@ export default function AuthView() {
         setError(res.error || 'No se pudo generar el código.');
       } else {
         setPasoRecuperar(2);
-        setMensajeExito('Código de verificación de 6 dígitos generado.');
-        if (res.demoCodigo) {
-          setCodigoDemoHint(res.demoCodigo);
-          setRecCodigo(res.demoCodigo);
-        }
+        setMensajeExito('Si el correo está registrado, se ha enviado un código de verificación de 6 dígitos.');
       }
     } finally {
       setCargando(false);
@@ -116,8 +110,8 @@ export default function AuthView() {
       return;
     }
 
-    if (recNuevaPassword.length < 4) {
-      setError('La contraseña debe tener al menos 4 caracteres.');
+    if (recNuevaPassword.length < 8) {
+      setError('La contraseña debe tener al menos 8 caracteres.');
       return;
     }
 
@@ -416,20 +410,6 @@ export default function AuthView() {
                 </form>
               ) : (
                 <form onSubmit={handleRecuperar} className="space-y-3.5">
-                  {codigoDemoHint && (
-                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
-                      <div>
-                        <span className="font-bold block">Código de verificación (Demo):</span>
-                        <span className="font-mono text-base font-extrabold tracking-widest text-amber-950">
-                          {codigoDemoHint}
-                        </span>
-                      </div>
-                      <span className="text-[10px] bg-amber-200/70 text-amber-800 px-2 py-0.5 rounded font-semibold">
-                        Vigencia: 15 min
-                      </span>
-                    </div>
-                  )}
-
                   <div>
                     <label className="block text-xs font-semibold text-primary mb-1">
                       Código de Verificación (6 dígitos) *

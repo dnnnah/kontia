@@ -45,16 +45,38 @@ export class FinanzasControlDB extends Dexie {
 
 export const db = new FinanzasControlDB();
 
-export async function inicializarCategoriasPorDefecto(usuarioId?: number): Promise<void> {
-  const total = await db.categorias_deuda.count();
-  if (total === 0) {
-    await db.categorias_deuda.bulkAdd([
-      { nombre: 'Préstamo de dinero', usuario_id: usuarioId, uuid: crypto.randomUUID() },
-      { nombre: 'Compra con tarjeta', usuario_id: usuarioId, uuid: crypto.randomUUID() },
-      { nombre: 'Pago de servicio', usuario_id: usuarioId, uuid: crypto.randomUUID() },
-      { nombre: 'Venta / Producto', usuario_id: usuarioId, uuid: crypto.randomUUID() },
-      { nombre: 'Otro', usuario_id: usuarioId, uuid: crypto.randomUUID() },
-    ]);
+export async function inicializarCategoriasPorDefecto(_usuarioId?: number): Promise<void> {
+  // Se eliminan los conceptos preestablecidos: ahora solo existen conceptos creados dinámicamente por el usuario
+  const preestablecidos = ['Préstamo de dinero', 'Compra con tarjeta', 'Pago de servicio', 'Venta / Producto', 'Otro'];
+  const existentes = await db.categorias_deuda.toArray();
+  const aEliminar = existentes.filter((c) => preestablecidos.includes(c.nombre)).map((c) => c.id!).filter(Boolean);
+  if (aEliminar.length > 0) {
+    await db.categorias_deuda.bulkDelete(aEliminar);
+  }
+}
+
+/**
+ * Elimina los conceptos asociados a un cliente una vez que su cuenta ha sido pagada en su totalidad
+ */
+export async function purgarConceptosCuentaPagada(clienteId: number): Promise<void> {
+  const deudasCliente = await db.deudas.where('cliente_id').equals(clienteId).toArray();
+  const pagosCliente = await db.pagos.where('cliente_id').equals(clienteId).toArray();
+  const totalDeuda = deudasCliente.reduce((acc, d) => acc + (d.monto_total || 0), 0);
+  const totalPagado = pagosCliente.reduce((acc, p) => acc + (p.monto || 0), 0);
+
+  if (totalDeuda > 0 && totalPagado >= totalDeuda) {
+    // Eliminar las categorías/conceptos asociadas que ya no tengan deudas pendientes
+    const categoriaIds = deudasCliente.map((d) => d.categoria_id).filter((id): id is number => Boolean(id));
+    for (const catId of categoriaIds) {
+      const otrasDeudas = await db.deudas.where('categoria_id').equals(catId).toArray();
+      const otrasPendientes = otrasDeudas.filter((d) => d.cliente_id !== clienteId);
+      if (otrasPendientes.length === 0) {
+        await db.categorias_deuda.delete(catId);
+      }
+    }
+    // Eliminar las deudas liquidadas del cliente para mantener limpia la cuenta
+    await db.deudas.where('cliente_id').equals(clienteId).delete();
+    await db.pagos.where('cliente_id').equals(clienteId).delete();
   }
 }
 

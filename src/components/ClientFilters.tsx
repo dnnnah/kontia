@@ -1,5 +1,4 @@
 import { Search, SlidersHorizontal, Plus, X } from 'lucide-react';
-import { TipoDeuda } from '../types';
 
 interface Props {
   busqueda: string;
@@ -18,17 +17,8 @@ interface Props {
   hayFiltrosActivos: boolean;
   totalFiltrados: number;
   onNuevoCliente: () => void;
+  tiposDisponibles?: string[];
 }
-
-const TIPOS_DEUDA_FILTRO: (TipoDeuda | 'todos')[] = [
-  'todos',
-  'Préstamo personal',
-  'Compra con tarjeta',
-  'Servicio compartido',
-  'Venta / Negocio',
-  'Familiar',
-  'Otro',
-];
 
 export default function ClientFilters({
   busqueda,
@@ -47,6 +37,7 @@ export default function ClientFilters({
   hayFiltrosActivos,
   totalFiltrados,
   onNuevoCliente,
+  tiposDisponibles = [],
 }: Props) {
   return (
     <div className="bg-card rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3.5">
@@ -86,9 +77,10 @@ export default function ClientFilters({
             onChange={(e) => onFiltroTipoDeudaChange(e.target.value)}
             className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white text-primary focus:outline-none focus:ring-2 focus:ring-primary font-medium"
           >
-            {TIPOS_DEUDA_FILTRO.map((t) => (
+            <option value="todos">Todos los conceptos</option>
+            {tiposDisponibles.map((t) => (
               <option key={t} value={t}>
-                {t === 'todos' ? 'Todos los tipos' : t}
+                {t}
               </option>
             ))}
           </select>

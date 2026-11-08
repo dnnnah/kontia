@@ -157,7 +157,7 @@ export default function PortalPublicoView() {
           id: d.id,
           tipoMov: 'deuda' as const,
           fecha: d.fecha_registro,
-          descripcion: d.descripcion,
+          descripcion: d.categoria_nombre || 'Cargo registrado',
           montoTotal: Number(d.monto_total),
           categoriaTexto: d.categoria_nombre,
           metodo_pago: undefined,
@@ -167,11 +167,11 @@ export default function PortalPublicoView() {
           id: p.id,
           tipoMov: 'pago' as const,
           fecha: p.fecha_pago,
-          descripcion: p.descripcion,
+          descripcion: `Abono (${p.metodo_pago || 'registrado'})`,
           montoTotal: Number(p.monto),
           categoriaTexto: undefined,
           metodo_pago: p.metodo_pago,
-          asociada: p.deuda_asociada_descripcion,
+          asociada: undefined,
         })),
       ].sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
 

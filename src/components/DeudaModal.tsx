@@ -32,9 +32,10 @@ export default function DeudaModal({ isOpen, onClose, clienteId: clienteIdProp, 
   const [fechaLimite, setFechaLimite] = useState('');
   const [cargando, setCargando] = useState(false);
 
-  // Estado para crear un nuevo concepto personalizado en el momento
+  // Estado para crear un nuevo concepto personalizado con pago predeterminado
   const [mostrandoNuevoConcepto, setMostrandoNuevoConcepto] = useState(false);
   const [nuevoConceptoTexto, setNuevoConceptoTexto] = useState('');
+  const [nuevoConceptoPagoPred, setNuevoConceptoPagoPred] = useState('');
 
   useEffect(() => {
     if (clienteIdProp) {
@@ -51,13 +52,20 @@ export default function DeudaModal({ isOpen, onClose, clienteId: clienteIdProp, 
     if (!texto) return;
 
     try {
+      const pagoNum = parseFloat(nuevoConceptoPagoPred);
       const nuevoId = await db.categorias_deuda.add({
         usuario_id: usuarioActual?.id,
+        uuid: crypto.randomUUID(),
         nombre: texto,
+        pago_predeterminado: !isNaN(pagoNum) && pagoNum > 0 ? pagoNum : undefined,
       });
 
       setCategoriaId(String(nuevoId));
+      if (!isNaN(pagoNum) && pagoNum > 0 && (!monto || monto === '0')) {
+        setMonto(String(pagoNum));
+      }
       setNuevoConceptoTexto('');
+      setNuevoConceptoPagoPred('');
       setMostrandoNuevoConcepto(false);
 
       import('../services/syncService').then(({ sincronizarConNube }) => {
@@ -65,6 +73,16 @@ export default function DeudaModal({ isOpen, onClose, clienteId: clienteIdProp, 
       });
     } catch (err) {
       console.error('Error al guardar nuevo concepto:', err);
+    }
+  }
+
+  function handleCategoriaChange(catIdStr: string) {
+    setCategoriaId(catIdStr);
+    if (catIdStr) {
+      const cat = categorias.find((c) => c.id === Number(catIdStr));
+      if (cat?.pago_predeterminado && (!monto || monto === '0')) {
+        setMonto(String(cat.pago_predeterminado));
+      }
     }
   }
 
@@ -192,33 +210,66 @@ export default function DeudaModal({ isOpen, onClose, clienteId: clienteIdProp, 
             </div>
 
             {mostrandoNuevoConcepto ? (
-              <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-200 rounded-xl mb-2">
-                <input
-                  type="text"
-                  value={nuevoConceptoTexto}
-                  onChange={(e) => setNuevoConceptoTexto(e.target.value)}
-                  placeholder="Ej. Supermercado, Renta, Vuelos..."
-                  className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-primary font-medium"
-                />
-                <button
-                  type="button"
-                  onClick={handleCrearNuevoConcepto}
-                  className="px-2.5 py-1 text-xs font-bold rounded-lg bg-primary text-white hover:bg-slate-800 transition"
-                >
-                  Guardar
-                </button>
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl mb-2.5 space-y-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-muted uppercase mb-1">
+                    Nombre del Concepto *
+                  </label>
+                  <input
+                    type="text"
+                    value={nuevoConceptoTexto}
+                    onChange={(e) => setNuevoConceptoTexto(e.target.value)}
+                    placeholder="Ej. Renta mensual, Streaming, Gasolina..."
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-muted uppercase mb-1">
+                    Pago Predeterminado ($) (Opcional)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={nuevoConceptoPagoPred}
+                    onChange={(e) => setNuevoConceptoPagoPred(e.target.value)}
+                    placeholder="Ej. 250.00"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-primary font-bold text-status-success"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMostrandoNuevoConcepto(false);
+                      setNuevoConceptoTexto('');
+                      setNuevoConceptoPagoPred('');
+                    }}
+                    className="px-2.5 py-1 text-xs text-muted hover:text-primary transition"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCrearNuevoConcepto}
+                    className="px-3 py-1 text-xs font-bold rounded-lg bg-primary text-white hover:bg-slate-800 transition"
+                  >
+                    Guardar Concepto
+                  </button>
+                </div>
               </div>
             ) : null}
 
             <select
               value={categoriaId}
-              onChange={(e) => setCategoriaId(e.target.value)}
+              onChange={(e) => handleCategoriaChange(e.target.value)}
               className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-primary"
             >
-              <option value="">Sin concepto específico</option>
+              <option value="">
+                {categorias.length === 0 ? 'Sin conceptos creados aún (crea uno con "+ Nuevo concepto")' : 'Sin concepto específico'}
+              </option>
               {categorias.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.nombre}
+                  {c.nombre} {c.pago_predeterminado ? `(Pago sugerido: $${c.pago_predeterminado.toFixed(2)})` : ''}
                 </option>
               ))}
             </select>
