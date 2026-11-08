@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, UserPlus, UserCheck } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
-import { Cliente, TipoDeuda, CategoriaDeuda } from '../types';
+import { Cliente, CategoriaDeuda } from '../types';
 
 interface Props {
   isOpen: boolean;
@@ -28,7 +28,7 @@ export default function ClienteModal({
 
   const [nombre, setNombre] = useState('');
   const [telefono, setTelefono] = useState('');
-  const [tipoDeuda, setTipoDeuda] = useState<string>('Préstamo personal');
+  const [tipoDeuda, setTipoDeuda] = useState<string>('');
   const [cargando, setCargando] = useState(false);
 
   const esEdicion = Boolean(clienteParaEditar && clienteParaEditar.id);
@@ -37,11 +37,11 @@ export default function ClienteModal({
     if (clienteParaEditar) {
       setNombre(clienteParaEditar.nombre || '');
       setTelefono(clienteParaEditar.telefono || '');
-      setTipoDeuda((clienteParaEditar.tipo_deuda as TipoDeuda) || 'Préstamo personal');
+      setTipoDeuda(clienteParaEditar.tipo_deuda || '');
     } else {
       setNombre('');
       setTelefono('');
-      setTipoDeuda('Préstamo personal');
+      setTipoDeuda('');
     }
   }, [clienteParaEditar, isOpen]);
 
@@ -152,13 +152,12 @@ export default function ClienteModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-primary mb-1">Concepto / Tipo de Cuenta *</label>
+            <label className="block text-xs font-semibold text-primary mb-1">Concepto / Tipo de Cuenta (Opcional)</label>
             <input
               type="text"
-              required
               value={tipoDeuda}
               onChange={(e) => setTipoDeuda(e.target.value)}
-              placeholder="Ej. Préstamo personal, Renta, Servicios..."
+              placeholder="Ej. Préstamo personal, Renta, Servicios (Opcional)..."
               className="w-full px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-primary font-medium"
               list="conceptos-sugeridos-cliente"
             />

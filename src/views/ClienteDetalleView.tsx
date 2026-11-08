@@ -30,6 +30,7 @@ import { BadgeRedPago } from '../components/VisualCreditCard';
 import DeudaModal from '../components/DeudaModal';
 import PagoModal from '../components/PagoModal';
 import ClienteModal from '../components/ClienteModal';
+import ConfirmModal from '../components/ConfirmModal';
 
 export default function ClienteDetalleView() {
   const navigate = useNavigate();
@@ -48,6 +49,13 @@ export default function ClienteDetalleView() {
   const [copiado, setCopiado] = useState(false);
   const [renovandoToken, setRenovandoToken] = useState(false);
   const [tokenRenovadoMsg, setTokenRenovadoMsg] = useState(false);
+
+  // Modales de confirmación para eliminar o regenerar
+  const [modalEliminarClienteOpen, setModalEliminarClienteOpen] = useState(false);
+  const [eliminandoCliente, setEliminandoCliente] = useState(false);
+  const [deudaAEliminarId, setDeudaAEliminarId] = useState<number | null>(null);
+  const [pagoAEliminarId, setPagoAEliminarId] = useState<number | null>(null);
+  const [modalRegenerarTokenOpen, setModalRegenerarTokenOpen] = useState(false);
 
   if (!cliente) {
     return (
@@ -72,13 +80,9 @@ export default function ClienteDetalleView() {
   }
 
   // P1-5: Revocación y renovación de token del portal
-  async function handleRegenerarToken() {
-    const seguro = confirm(
-      '¿Deseas revocar el enlace actual y generar uno nuevo?\n\nEl enlace anterior dejará de funcionar inmediatamente tanto en este dispositivo como en la nube.'
-    );
-    if (!seguro) return;
-
+  async function confirmarRegenerarToken() {
     setRenovandoToken(true);
+    setModalRegenerarTokenOpen(false);
     try {
       await regenerarTokenCompartirCliente(clienteId);
       setTokenRenovadoMsg(true);
@@ -89,15 +93,36 @@ export default function ClienteDetalleView() {
   }
 
   // P1-6: Eliminación con registro en cola de eliminaciones offline para sincronización
-  async function handleEliminarDeuda(deudaId?: number) {
-    if (!deudaId || !confirm('¿Estás seguro de eliminar este cargo?')) return;
-    await eliminarDeudaLocal(deudaId);
+  async function confirmarEliminarDeuda() {
+    if (!deudaAEliminarId) return;
+    try {
+      await eliminarDeudaLocal(deudaAEliminarId);
+      setDeudaAEliminarId(null);
+    } catch (err) {
+      console.error(err);
+    }
   }
 
   // P1-6: Eliminación de pago con registro en cola de eliminaciones offline
-  async function handleEliminarPago(pagoId?: number) {
-    if (!pagoId || !confirm('¿Estás seguro de eliminar este abono?')) return;
-    await eliminarPagoLocal(pagoId);
+  async function confirmarEliminarPago() {
+    if (!pagoAEliminarId) return;
+    try {
+      await eliminarPagoLocal(pagoAEliminarId);
+      setPagoAEliminarId(null);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  async function confirmarEliminarCliente() {
+    setEliminandoCliente(true);
+    try {
+      await eliminarClienteCompleto(clienteId);
+      setModalEliminarClienteOpen(false);
+      navigate('/');
+    } finally {
+      setEliminandoCliente(false);
+    }
   }
 
   // Movimientos combinados cronológicos
@@ -173,17 +198,8 @@ export default function ClienteDetalleView() {
 
             <button
               type="button"
-              onClick={async () => {
-                if (
-                  confirm(
-                    `¿Estás seguro de eliminar a ${cliente.nombre}?\n\nEsta acción eliminará permanentemente al cliente con todas sus deudas y abonos asociados tanto localmente como en la nube.`
-                  )
-                ) {
-                  await eliminarClienteCompleto(clienteId);
-                  navigate('/');
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 text-xs font-bold text-status-danger hover:bg-red-50 transition shadow-2xs"
+              onClick={() => setModalEliminarClienteOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 text-xs font-bold text-status-danger hover:bg-red-50 transition shadow-2xs cursor-pointer"
               title="Eliminar este cliente"
             >
               <Trash2 className="w-4 h-4" />
@@ -211,7 +227,7 @@ export default function ClienteDetalleView() {
               </button>
               <button
                 type="button"
-                onClick={handleRegenerarToken}
+                onClick={() => setModalRegenerarTokenOpen(true)}
                 disabled={renovandoToken}
                 className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-bold text-amber-900 transition flex items-center gap-1.5 shadow-2xs disabled:opacity-50"
                 title="Revoca el enlace anterior y genera un nuevo token privado"
@@ -350,8 +366,9 @@ export default function ClienteDetalleView() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => esDeuda ? handleEliminarDeuda(m.id) : handleEliminarPago(m.id)}
+                      onClick={() => esDeuda ? setDeudaAEliminarId(m.id || null) : setPagoAEliminarId(m.id || null)}
                       className="text-muted hover:text-status-danger transition p-1"
+                      title={esDeuda ? 'Eliminar cargo' : 'Eliminar abono'}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -370,6 +387,48 @@ export default function ClienteDetalleView() {
         isOpen={modalEditarOpen}
         clienteParaEditar={cliente}
         onClose={() => setModalEditarOpen(false)}
+      />
+
+      <ConfirmModal
+        isOpen={modalEliminarClienteOpen}
+        onClose={() => setModalEliminarClienteOpen(false)}
+        onConfirm={confirmarEliminarCliente}
+        cargando={eliminandoCliente}
+        titulo="Eliminar Cliente"
+        mensaje={`¿Estás seguro de eliminar a ${cliente.nombre}?\n\nEsta acción eliminará permanentemente al cliente con todas sus deudas y abonos asociados tanto localmente como en la nube.`}
+        textoConfirmar="Eliminar Cliente"
+        variante="peligro"
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(deudaAEliminarId)}
+        onClose={() => setDeudaAEliminarId(null)}
+        onConfirm={confirmarEliminarDeuda}
+        titulo="Eliminar Cargo"
+        mensaje="¿Estás seguro de eliminar este cargo registrado para el cliente?"
+        textoConfirmar="Eliminar Cargo"
+        variante="peligro"
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(pagoAEliminarId)}
+        onClose={() => setPagoAEliminarId(null)}
+        onConfirm={confirmarEliminarPago}
+        titulo="Eliminar Abono"
+        mensaje="¿Estás seguro de eliminar este abono registrado para el cliente?"
+        textoConfirmar="Eliminar Abono"
+        variante="peligro"
+      />
+
+      <ConfirmModal
+        isOpen={modalRegenerarTokenOpen}
+        onClose={() => setModalRegenerarTokenOpen(false)}
+        onConfirm={confirmarRegenerarToken}
+        cargando={renovandoToken}
+        titulo="Revocar y Renovar Enlace"
+        mensaje="¿Deseas revocar el enlace actual y generar uno nuevo?\n\nEl enlace anterior dejará de funcionar inmediatamente tanto en este dispositivo como en la nube."
+        textoConfirmar="Revocar y Renovar"
+        variante="advertencia"
       />
     </div>
   );

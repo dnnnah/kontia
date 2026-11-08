@@ -5,7 +5,13 @@ import { Lock, Mail, User, ShieldCheck, KeyRound, ArrowRight, Eye, EyeOff } from
 type ModoAuth = 'login' | 'registro' | 'recuperar';
 
 export default function AuthView() {
-  const { iniciarSesion, registrarse, solicitarCodigoRecuperacion, recuperarContrasena } = useAuth();
+  const {
+    iniciarSesion,
+    iniciarComoPruebaLocal,
+    registrarse,
+    solicitarCodigoRecuperacion,
+    recuperarContrasena,
+  } = useAuth();
 
   const [modo, setModo] = useState<ModoAuth>('login');
   const [error, setError] = useState<string | null>(null);
@@ -48,18 +54,33 @@ export default function AuthView() {
     }
   }
 
+  async function handleEntrarComoPruebaLocal() {
+    setError(null);
+    setMensajeExito(null);
+    setCargando(true);
+
+    try {
+      const res = await iniciarComoPruebaLocal();
+      if (!res.success) {
+        setError(res.error || 'No se pudo iniciar sesión con la cuenta de prueba.');
+      }
+    } finally {
+      setCargando(false);
+    }
+  }
+
   async function handleRegistro(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setMensajeExito(null);
 
-    if (regPassword !== regPasswordConfirm) {
-      setError('Las contraseñas no coinciden.');
+    if (!regPassword || regPassword.trim() === '') {
+      setError('La contraseña no puede estar vacía.');
       return;
     }
 
-    if (regPassword.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
+    if (regPassword !== regPasswordConfirm) {
+      setError('Las contraseñas no coinciden.');
       return;
     }
 
@@ -105,13 +126,13 @@ export default function AuthView() {
     setError(null);
     setMensajeExito(null);
 
-    if (recNuevaPassword !== recNuevaPasswordConfirm) {
-      setError('Las nuevas contraseñas no coinciden.');
+    if (!recNuevaPassword || recNuevaPassword.trim() === '') {
+      setError('La contraseña no puede estar vacía.');
       return;
     }
 
-    if (recNuevaPassword.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
+    if (recNuevaPassword !== recNuevaPasswordConfirm) {
+      setError('Las nuevas contraseñas no coinciden.');
       return;
     }
 
@@ -217,66 +238,92 @@ export default function AuthView() {
 
           {/* 1. VISTA DE INICIO DE SESIÓN */}
           {modo === 'login' && (
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-primary mb-1">Usuario o Correo *</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-muted absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    required
-                    value={loginIdentificador}
-                    onChange={(e) => setLoginIdentificador(e.target.value)}
-                    placeholder="Tu usuario o correo"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
-                  />
+            <div className="space-y-4">
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-primary mb-1">Usuario o Correo *</label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-muted absolute left-3.5 top-3" />
+                    <input
+                      type="text"
+                      required
+                      value={loginIdentificador}
+                      onChange={(e) => setLoginIdentificador(e.target.value)}
+                      placeholder="Tu usuario o correo"
+                      className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-primary">Contraseña *</label>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-primary">Contraseña *</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModo('recuperar');
+                        setPasoRecuperar(1);
+                        setError(null);
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 transition"
+                    >
+                      ¿Olvidaste tu contraseña?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-muted absolute left-3.5 top-3" />
+                    <input
+                      type={verPassword ? 'text' : 'password'}
+                      required
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setVerPassword(!verPassword)}
+                      className="absolute right-3 top-3 text-muted hover:text-primary transition"
+                    >
+                      {verPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={cargando}
+                  className="w-full py-2.5 rounded-xl bg-primary text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition disabled:opacity-50 flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                >
+                  <span>{cargando ? 'Verificando...' : 'Entrar a mi Cuenta'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </form>
+
+              {/* Acceso rápido a Cuenta de Prueba Local */}
+              <div className="pt-2 border-t border-slate-100">
+                <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-primary">Cuenta de Prueba (Solo Local)</span>
+                    <span className="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full font-semibold">Offline</span>
+                  </div>
+                  <p className="text-[11px] text-muted leading-tight">
+                    Cuenta preconfigurada que funciona únicamente en este dispositivo:
+                    <span className="block mt-1 font-mono text-[11px] text-slate-700">
+                      Usuario: <strong>prueba</strong> | Clave: <strong>prueba</strong>
+                    </span>
+                  </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setModo('recuperar');
-                      setPasoRecuperar(1);
-                      setError(null);
-                    }}
-                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 transition"
+                    disabled={cargando}
+                    onClick={handleEntrarComoPruebaLocal}
+                    className="w-full py-2 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-primary text-xs font-bold transition shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    ¿Olvidaste tu contraseña?
-                  </button>
-                </div>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-muted absolute left-3.5 top-3" />
-                  <input
-                    type={verPassword ? 'text' : 'password'}
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-primary font-medium"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setVerPassword(!verPassword)}
-                    className="absolute right-3 top-3 text-muted hover:text-primary transition"
-                  >
-                    {verPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    <span>Entrar con Cuenta de Prueba Local</span>
                   </button>
                 </div>
               </div>
-
-              <button
-                type="submit"
-                disabled={cargando}
-                className="w-full py-2.5 rounded-xl bg-primary text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition disabled:opacity-50 flex items-center justify-center gap-2 shadow-xs cursor-pointer"
-              >
-                <span>{cargando ? 'Verificando...' : 'Entrar a mi Cuenta'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
+            </div>
           )}
 
           {/* 2. VISTA DE REGISTRO */}

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { db, inicializarCategoriasPorDefecto, limpiarDatosLocalesSesion } from '../db';
+import { db, inicializarCategoriasPorDefecto, limpiarDatosLocalesSesion, asegurarCuentaPruebaLocal } from '../db';
 import { Usuario } from '../types';
 import { hidratarDatosDesdeNube, AUTH_TOKEN_KEY } from '../services/syncService';
 
@@ -15,6 +15,7 @@ interface AuthContextType {
   usuarioActual: Usuario | null;
   cargando: boolean;
   iniciarSesion: (usuarioOEmail: string, contrasena: string) => Promise<{ success: boolean; error?: string }>;
+  iniciarComoPruebaLocal: () => Promise<{ success: boolean; error?: string }>;
   registrarse: (datos: RegisterData) => Promise<{ success: boolean; error?: string }>;
   solicitarCodigoRecuperacion: (correo: string) => Promise<{ success: boolean; error?: string; demoCodigo?: string }>;
   recuperarContrasena: (correo: string, codigo: string, nuevaContrasena: string) => Promise<{ success: boolean; error?: string }>;
@@ -54,10 +55,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     restaurarSesion();
   }, []);
 
+  const iniciarComoPruebaLocal = async () => {
+    try {
+      const uPrueba = await asegurarCuentaPruebaLocal();
+      await limpiarDatosLocalesSesion();
+      setUsuarioActual(uPrueba);
+      localStorage.setItem(SESSION_STORAGE_KEY, String(uPrueba.id));
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      return { success: true };
+    } catch (err) {
+      console.error('Error al iniciar cuenta de prueba local:', err);
+      return { success: false, error: 'No se pudo inicializar la cuenta de prueba local.' };
+    }
+  };
+
   const iniciarSesion = async (usuarioOEmail: string, contrasena: string) => {
     const termino = usuarioOEmail.trim().toLowerCase();
     if (!termino || !contrasena) {
       return { success: false, error: 'Ingresa tu usuario/correo y contraseña.' };
+    }
+
+    // Acceso directo con cuenta de prueba local
+    if (termino === 'prueba' || termino === 'prueba@kontia.local') {
+      const uPrueba = await asegurarCuentaPruebaLocal();
+      if (contrasena !== uPrueba.contrasena && contrasena !== 'prueba' && contrasena !== 'prueba123') {
+        return { success: false, error: 'Contraseña incorrecta para la cuenta de prueba.' };
+      }
+      await limpiarDatosLocalesSesion();
+      setUsuarioActual(uPrueba);
+      localStorage.setItem(SESSION_STORAGE_KEY, String(uPrueba.id));
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      return { success: true };
     }
 
     // 1. Intentar inicio de sesión en la nube (Neon PostgreSQL) para sincronizar entre dispositivos
@@ -101,10 +129,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUsuarioActual(usuarioNormalizado);
           localStorage.setItem(SESSION_STORAGE_KEY, String(usuarioNormalizado.id));
           return { success: true };
-        } else if (respuesta.status === 401 || respuesta.status === 404) {
+        } else if (respuesta.status === 401) {
           const errData = await respuesta.json().catch(() => ({}));
           return { success: false, error: errData.error || 'Credenciales incorrectas.' };
         }
+        // Si es 404 en la nube, continuar hacia el fallback local por si la cuenta es solo local
       } catch (err) {
         console.warn('Fallo de red con la API de Neon, intentando fallback local...', err);
       }
@@ -123,10 +152,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Usuario o correo no encontrado.' };
     }
 
-    // Si tiene sesión local guardada
+    if (usuarioEncontrado.contrasena && usuarioEncontrado.contrasena !== contrasena) {
+      return { success: false, error: 'Contraseña incorrecta.' };
+    }
+
+    // Limpiar datos previos si cambiamos de usuario
+    await limpiarDatosLocalesSesion();
+
     setUsuarioActual(usuarioEncontrado);
     if (usuarioEncontrado.id) {
       localStorage.setItem(SESSION_STORAGE_KEY, String(usuarioEncontrado.id));
+    }
+    if (usuarioEncontrado.es_local) {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
     }
 
     return { success: true };
@@ -139,12 +177,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const correo = datos.correo.trim().toLowerCase();
     const contrasena = datos.contrasena;
 
-    if (!nombre || !apellido || !usuario || !correo || !contrasena) {
+    if (!nombre || !apellido || !usuario || !correo || !contrasena || contrasena.trim() === '') {
       return { success: false, error: 'Todos los campos son obligatorios.' };
-    }
-
-    if (contrasena.length < 4) {
-      return { success: false, error: 'La contraseña debe tener al menos 4 caracteres.' };
     }
 
     // 1. Intentar registrar en Neon PostgreSQL en la nube para disponibilidad multi-dispositivo
@@ -211,6 +245,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       apellido,
       usuario,
       correo,
+      contrasena,
       fecha_creacion: new Date().toISOString(),
     };
 
@@ -261,12 +296,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const emailNorm = correo.trim().toLowerCase();
     const codigoNorm = codigo.trim();
 
-    if (!emailNorm || !codigoNorm || !nuevaContrasena) {
+    if (!emailNorm || !codigoNorm || !nuevaContrasena || nuevaContrasena.trim() === '') {
       return { success: false, error: 'Ingresa correo, código de 6 dígitos y la nueva contraseña.' };
-    }
-
-    if (nuevaContrasena.length < 4) {
-      return { success: false, error: 'La nueva contraseña debe tener al menos 4 caracteres.' };
     }
 
     if (navigator.onLine) {
@@ -315,6 +346,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         usuarioActual,
         cargando,
         iniciarSesion,
+        iniciarComoPruebaLocal,
         registrarse,
         solicitarCodigoRecuperacion,
         recuperarContrasena,
