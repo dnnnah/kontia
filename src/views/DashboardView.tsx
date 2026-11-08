@@ -38,6 +38,7 @@ import DeudaModal from '../components/DeudaModal';
 import PagoModal from '../components/PagoModal';
 import DashboardCharts from '../components/DashboardCharts';
 import ClientFilters from '../components/ClientFilters';
+import ConfirmModal from '../components/ConfirmModal';
 
 export default function DashboardView() {
   const navigate = useNavigate();
@@ -120,14 +121,23 @@ export default function DashboardView() {
     }
   }
 
-  async function handleEliminarCliente(c: Cliente) {
-    if (!c.id) return;
-    const seguro = confirm(
-      `¿Estás seguro de eliminar a ${c.nombre}?\n\nEsta acción eliminará permanentemente al cliente junto con todas sus deudas y abonos registrados tanto en este dispositivo como en la nube.`
-    );
-    if (!seguro) return;
+  const [clienteAEliminar, setClienteAEliminar] = useState<Cliente | null>(null);
+  const [eliminandoCliente, setEliminandoCliente] = useState(false);
 
-    await eliminarClienteCompleto(c.id);
+  async function confirmarEliminarCliente() {
+    if (!clienteAEliminar?.id) return;
+    setEliminandoCliente(true);
+    try {
+      await eliminarClienteCompleto(clienteAEliminar.id);
+      setClienteAEliminar(null);
+    } finally {
+      setEliminandoCliente(false);
+    }
+  }
+
+  function handleEliminarCliente(c: Cliente) {
+    if (!c.id) return;
+    setClienteAEliminar(c);
   }
 
   function limpiarFiltros() {
@@ -452,7 +462,9 @@ export default function DashboardView() {
                       </div>
                       <div>
                         <span className="block text-[10px] text-muted font-medium">Adeudo</span>
-                        <span className="text-xs font-bold text-status-danger">{formatearMoneda(c.resumen.saldoPendiente)}</span>
+                        <span className={`text-xs font-bold ${c.resumen.saldoPendiente <= 0 ? 'text-status-success' : 'text-status-danger'}`}>
+                          {formatearMoneda(c.resumen.saldoPendiente)}
+                        </span>
                       </div>
                     </div>
 
@@ -488,35 +500,35 @@ export default function DashboardView() {
                     </div>
                   </div>
 
-                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                  <div className="mt-4 pt-3 border-t border-slate-100 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <a
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1.5 text-xs text-emerald-600 hover:text-emerald-700 transition font-semibold"
+                        title="Enviar recordatorio por WhatsApp"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </a>
+
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleCopiarLink(c);
                         }}
-                        className="inline-flex items-center gap-1 text-xs text-muted hover:text-primary transition font-medium"
+                        className="inline-flex items-center gap-1 text-[11px] text-muted hover:text-primary transition font-medium"
                         title="Copiar enlace del portal"
                       >
                         <Share2 className="w-3.5 h-3.5" />
-                        <span>{copiadoId === c.id ? '¡Copiado!' : 'Compartir'}</span>
+                        <span>{copiadoId === c.id ? '¡Copiado!' : 'Compartir portal'}</span>
                       </button>
-
-                      <a
-                        href={whatsappUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 text-xs text-emerald-600 hover:text-emerald-700 transition font-medium"
-                        title="Enviar recordatorio por WhatsApp"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>WhatsApp</span>
-                      </a>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -524,7 +536,7 @@ export default function DashboardView() {
                           setClienteSeleccionadoId(c.id || null);
                           setModalPagoOpen(true);
                         }}
-                        className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 transition"
+                        className="w-full py-1.5 px-2 text-xs font-semibold rounded-xl bg-emerald-50 text-status-success hover:bg-emerald-100 border border-emerald-200/60 transition text-center shadow-2xs"
                       >
                         Abonar
                       </button>
@@ -535,14 +547,14 @@ export default function DashboardView() {
                           setClienteSeleccionadoId(c.id || null);
                           setModalDeudaOpen(true);
                         }}
-                        className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 hover:bg-slate-50 transition"
+                        className="w-full py-1.5 px-2 text-xs font-semibold rounded-xl bg-red-50 text-status-danger hover:bg-red-100 border border-red-200/60 transition text-center shadow-2xs"
                       >
                         Cargo
                       </button>
                       <Link
                         to={`/clientes/${c.id}`}
                         onClick={(e) => e.stopPropagation()}
-                        className="px-3 py-1 text-xs font-semibold rounded-lg bg-primary text-white hover:bg-slate-800 transition"
+                        className="w-full py-1.5 px-2 text-xs font-bold rounded-xl bg-primary text-white hover:bg-slate-800 transition text-center flex items-center justify-center shadow-2xs"
                       >
                         Detalle
                       </Link>
@@ -577,6 +589,17 @@ export default function DashboardView() {
         isOpen={modalPagoOpen}
         onClose={() => { setModalPagoOpen(false); setClienteSeleccionadoId(null); }}
         clienteId={clienteSeleccionadoId || undefined}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(clienteAEliminar)}
+        onClose={() => setClienteAEliminar(null)}
+        onConfirm={confirmarEliminarCliente}
+        cargando={eliminandoCliente}
+        titulo="Eliminar Cliente"
+        mensaje={`¿Estás seguro de eliminar a ${clienteAEliminar?.nombre}?\n\nEsta acción eliminará permanentemente al cliente junto con todas sus deudas y abonos registrados tanto en este dispositivo como en la nube.`}
+        textoConfirmar="Eliminar Cliente"
+        variante="peligro"
       />
     </div>
   );

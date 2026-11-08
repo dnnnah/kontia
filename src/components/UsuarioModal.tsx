@@ -3,6 +3,7 @@ import { X, User, Lock, KeyRound, Mail, AlertTriangle, Trash2 } from 'lucide-rea
 import { db } from '../db';
 import { Usuario } from '../types';
 import { useAuth } from '../context/AuthContext';
+import ConfirmModal from './ConfirmModal';
 
 interface Props {
   isOpen: boolean;
@@ -22,6 +23,7 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
   const [eliminando, setEliminando] = useState(false);
+  const [modalConfirmEliminarOpen, setModalConfirmEliminarOpen] = useState(false);
 
   const esEdicion = Boolean(usuarioActual && usuarioActual.id);
 
@@ -100,16 +102,12 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
     }
   }
 
-  async function handleEliminarCuenta() {
+  async function confirmarEliminarCuenta() {
     if (!usuarioActual?.id) return;
-    const seguro = window.confirm(
-      `¿Estás seguro de que deseas eliminar tu cuenta permanentemente?\n\nEsta acción eliminará de inmediato tu usuario, todos tus clientes, deudas, abonos y tarjetas asociadas tanto en este dispositivo como en la nube (Neon PostgreSQL).\n\nEsta acción NO se puede deshacer.`
-    );
-    if (!seguro) return;
-
     setEliminando(true);
     try {
       await eliminarCuenta();
+      setModalConfirmEliminarOpen(false);
       onClose();
     } catch (err) {
       console.error('Error al eliminar cuenta:', err);
@@ -265,7 +263,7 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
               </p>
               <button
                 type="button"
-                onClick={handleEliminarCuenta}
+                onClick={() => setModalConfirmEliminarOpen(true)}
                 disabled={eliminando}
                 className="w-full py-2 px-3 rounded-xl bg-status-danger text-white text-xs font-bold hover:bg-red-700 transition shadow-xs flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
@@ -276,6 +274,17 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        isOpen={modalConfirmEliminarOpen}
+        onClose={() => setModalConfirmEliminarOpen(false)}
+        onConfirm={confirmarEliminarCuenta}
+        cargando={eliminando}
+        titulo="Eliminar Cuenta Definitivamente"
+        mensaje={`¿Estás seguro de que deseas eliminar tu cuenta permanentemente?\n\nEsta acción eliminará de inmediato tu usuario, todos tus clientes, deudas, abonos y tarjetas asociadas tanto en este dispositivo como en la nube (Neon PostgreSQL).\n\nEsta acción NO se puede deshacer.`}
+        textoConfirmar="Eliminar Cuenta"
+        variante="peligro"
+      />
     </div>
   );
 }

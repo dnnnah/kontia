@@ -53,13 +53,13 @@ export default function AuthView() {
     setError(null);
     setMensajeExito(null);
 
-    if (regPassword !== regPasswordConfirm) {
-      setError('Las contraseñas no coinciden.');
+    if (!regPassword || regPassword.trim() === '') {
+      setError('La contraseña no puede estar vacía.');
       return;
     }
 
-    if (regPassword.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
+    if (regPassword !== regPasswordConfirm) {
+      setError('Las contraseñas no coinciden.');
       return;
     }
 
@@ -105,13 +105,13 @@ export default function AuthView() {
     setError(null);
     setMensajeExito(null);
 
-    if (recNuevaPassword !== recNuevaPasswordConfirm) {
-      setError('Las nuevas contraseñas no coinciden.');
+    if (!recNuevaPassword || recNuevaPassword.trim() === '') {
+      setError('La contraseña no puede estar vacía.');
       return;
     }
 
-    if (recNuevaPassword.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
+    if (recNuevaPassword !== recNuevaPasswordConfirm) {
+      setError('Las nuevas contraseñas no coinciden.');
       return;
     }
 

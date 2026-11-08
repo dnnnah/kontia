@@ -49,6 +49,7 @@ export default function PagoModal({
   const [fechaPago, setFechaPago] = useState(new Date().toISOString().split('T')[0]);
   const [descripcion, setDescripcion] = useState('');
   const [cargando, setCargando] = useState(false);
+  const [errorPago, setErrorPago] = useState('');
 
   useEffect(() => {
     if (clienteIdProp) {
@@ -126,16 +127,20 @@ export default function PagoModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setErrorPago('');
     if (!idClienteActivo) {
-      alert('Por favor selecciona un cliente.');
+      setErrorPago('Por favor selecciona un cliente.');
       return;
     }
 
     const montoNum = parseFloat(monto);
-    if (isNaN(montoNum) || montoNum <= 0) return;
+    if (isNaN(montoNum) || montoNum <= 0) {
+      setErrorPago('Por favor ingresa un monto válido mayor a 0.');
+      return;
+    }
 
     if (montoNum > maximoAbonable) {
-      alert(`No se puede abonar más de lo que se debe. El monto máximo permitido es ${formatearMoneda(maximoAbonable)}.`);
+      setErrorPago(`No se puede abonar más de lo que se debe. El monto máximo permitido es ${formatearMoneda(maximoAbonable)}.`);
       return;
     }
 
@@ -197,6 +202,12 @@ export default function PagoModal({
           <div className="mb-4 p-3 bg-slate-50 border border-slate-200/80 rounded-xl flex items-center justify-between text-xs">
             <span className="text-muted font-medium">Saldo actual por cobrar:</span>
             <span className="font-bold text-status-danger text-sm">{formatearMoneda(saldoMostrar)}</span>
+          </div>
+        )}
+
+        {errorPago && (
+          <div className="mb-3 p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-semibold text-status-danger animate-fade-in">
+            {errorPago}
           </div>
         )}
 

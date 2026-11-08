@@ -9,6 +9,7 @@ import { calcularCicloTarjeta } from '../utils/cardBilling';
 import TarjetaModal from '../components/TarjetaModal';
 import VisualCreditCard from '../components/VisualCreditCard';
 import { eliminarTarjetaLocal } from '../services/syncService';
+import ConfirmModal from '../components/ConfirmModal';
 
 export default function TarjetasView() {
   const { usuarioActual } = useAuth();
@@ -27,6 +28,10 @@ export default function TarjetasView() {
   const [modalOpen, setModalOpen] = useState(false);
   const [tarjetaParaEditar, setTarjetaParaEditar] = useState<Tarjeta | null>(null);
 
+  // Modal confirmación eliminar tarjeta
+  const [tarjetaAEliminarId, setTarjetaAEliminarId] = useState<number | null>(null);
+  const [eliminandoTarjeta, setEliminandoTarjeta] = useState(false);
+
   // Resumen global de todas las tarjetas
   const deudasEnTarjetas = deudas.filter((d) => Boolean(d.tarjeta_id));
   const idsDeudasEnTarjetas = new Set(deudasEnTarjetas.map((d) => d.id));
@@ -36,9 +41,20 @@ export default function TarjetasView() {
   const totalPagadoTarjetas = pagosEnTarjetas.reduce((acc, p) => acc + (p.monto || 0), 0);
   const saldoPendienteTarjetas = Math.max(0, totalDeudaTarjetas - totalPagadoTarjetas);
 
-  async function handleEliminar(id?: number) {
-    if (!id || !confirm('¿Deseas eliminar esta tarjeta? Las deudas asociadas permanecerán registradas.')) return;
-    await eliminarTarjetaLocal(id);
+  async function confirmarEliminarTarjeta() {
+    if (!tarjetaAEliminarId) return;
+    setEliminandoTarjeta(true);
+    try {
+      await eliminarTarjetaLocal(tarjetaAEliminarId);
+      setTarjetaAEliminarId(null);
+    } finally {
+      setEliminandoTarjeta(false);
+    }
+  }
+
+  function handleEliminar(id?: number) {
+    if (!id) return;
+    setTarjetaAEliminarId(id);
   }
 
   function handleAbrirEditar(t: Tarjeta) {
@@ -216,6 +232,17 @@ export default function TarjetasView() {
           setModalOpen(false);
           setTarjetaParaEditar(null);
         }}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(tarjetaAEliminarId)}
+        onClose={() => setTarjetaAEliminarId(null)}
+        onConfirm={confirmarEliminarTarjeta}
+        cargando={eliminandoTarjeta}
+        titulo="Eliminar Tarjeta"
+        mensaje="¿Deseas eliminar esta tarjeta? Las deudas asociadas permanecerán registradas."
+        textoConfirmar="Eliminar Tarjeta"
+        variante="peligro"
       />
     </div>
   );

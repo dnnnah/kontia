@@ -10,12 +10,14 @@ import TarjetasView from './views/TarjetasView';
 import AuthView from './views/AuthView';
 import PWAInstallPrompt from './components/PWAInstallPrompt';
 import UsuarioModal from './components/UsuarioModal';
+import ConfirmModal from './components/ConfirmModal';
 
 function Navbar() {
   const location = useLocation();
   const esPortal = location.pathname.startsWith('/portal');
   const { usuarioActual, cerrarSesion } = useAuth();
   const [modalUsuarioOpen, setModalUsuarioOpen] = useState(false);
+  const [modalCerrarSesionOpen, setModalCerrarSesionOpen] = useState(false);
 
   if (esPortal || !usuarioActual) return null;
 
@@ -25,9 +27,7 @@ function Navbar() {
   ];
 
   const handleCerrarSesion = () => {
-    if (window.confirm('¿Seguro que deseas cerrar tu sesión?')) {
-      cerrarSesion();
-    }
+    setModalCerrarSesionOpen(true);
   };
 
   return (
@@ -163,6 +163,19 @@ function Navbar() {
         isOpen={modalUsuarioOpen}
         onClose={() => setModalUsuarioOpen(false)}
         usuarioActual={usuarioActual}
+      />
+
+      <ConfirmModal
+        isOpen={modalCerrarSesionOpen}
+        onClose={() => setModalCerrarSesionOpen(false)}
+        onConfirm={() => {
+          setModalCerrarSesionOpen(false);
+          cerrarSesion();
+        }}
+        titulo="Cerrar Sesión"
+        mensaje="¿Estás seguro de que deseas cerrar tu sesión en este dispositivo?"
+        textoConfirmar="Cerrar Sesión"
+        variante="primario"
       />
     </>
   );
