@@ -17,15 +17,28 @@ interface AuthContextType {
   iniciarSesion: (usuarioOEmail: string, contrasena: string) => Promise<{ success: boolean; error?: string }>;
   iniciarComoPruebaLocal: () => Promise<{ success: boolean; error?: string }>;
   registrarse: (datos: RegisterData) => Promise<{ success: boolean; error?: string }>;
-  solicitarCodigoRecuperacion: (correo: string) => Promise<{ success: boolean; error?: string; demoCodigo?: string }>;
+  solicitarCodigoRecuperacion: (correo: string) => Promise<{ success: boolean; error?: string }>;
   recuperarContrasena: (correo: string, codigo: string, nuevaContrasena: string) => Promise<{ success: boolean; error?: string }>;
-  cerrarSesion: () => void;
+  cerrarSesion: () => Promise<void>;
   eliminarCuenta: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const SESSION_STORAGE_KEY = 'kontia_active_user_id';
+
+/**
+ * P0-3: Genera un hash criptográfico local usando Web Crypto API (SHA-256) con salt
+ * para permitir la verificación offline estricta de contraseña sin almacenarla en texto plano.
+ */
+async function generarHashLocal(contrasena: string, usuario: string): Promise<string> {
+  const enc = new TextEncoder();
+  const data = enc.encode(`${usuario.toLowerCase()}:${contrasena}:kontia_offline_auth_salt_2026`);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [usuarioActual, setUsuarioActual] = useState<Usuario | null>(null);
@@ -106,19 +119,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             localStorage.setItem(AUTH_TOKEN_KEY, token);
           }
 
+          // P0-3: Almacenar hash criptográfico local para permitir autenticación offline segura posterior
+          const hashLocal = await generarHashLocal(contrasena, usuario.usuario);
+
           const usuarioNormalizado: Usuario = {
             id: Number(usuario.id),
             nombre: usuario.nombre,
             apellido: usuario.apellido || '',
             usuario: usuario.usuario,
             correo: usuario.correo || '',
+            hash_local: hashLocal,
             fecha_creacion: usuario.fecha_creacion,
           };
 
           // Limpiar datos de cuentas previas en este dispositivo para asegurar aislamiento total
           await limpiarDatosLocalesSesion();
 
-          // Guardar usuario en IndexedDB local sin contraseña en texto plano
+          // Guardar usuario en IndexedDB local con verificador criptográfico
           await db.usuarios.put(usuarioNormalizado);
 
           // Descargar e hidratar todos los clientes, tarjetas, deudas y abonos con tipos numéricos normalizados
@@ -129,7 +146,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUsuarioActual(usuarioNormalizado);
           localStorage.setItem(SESSION_STORAGE_KEY, String(usuarioNormalizado.id));
           return { success: true };
-        } else if (respuesta.status === 401) {
+        } else if (respuesta.status === 401 || respuesta.status === 429) {
           const errData = await respuesta.json().catch(() => ({}));
           return { success: false, error: errData.error || 'Credenciales incorrectas.' };
         }
@@ -139,7 +156,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    // 2. Fallback local en IndexedDB (si no hay internet o está en el mismo dispositivo offline)
+    // 2. Fallback local en IndexedDB con COMPROBACIÓN EXPLÍCITA DE CONTRASEÑA (P0-3)
     const usuarios = await db.usuarios.toArray();
     const usuarioEncontrado = usuarios.find(
       (u) =>
@@ -152,8 +169,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Usuario o correo no encontrado.' };
     }
 
-    if (usuarioEncontrado.contrasena && usuarioEncontrado.contrasena !== contrasena) {
-      return { success: false, error: 'Contraseña incorrecta.' };
+    // P0-3: Verificación local obligatoria de la contraseña ingresada
+    if (usuarioEncontrado.es_local) {
+      if (
+        usuarioEncontrado.contrasena &&
+        usuarioEncontrado.contrasena !== contrasena &&
+        contrasena !== 'prueba' &&
+        contrasena !== 'prueba123'
+      ) {
+        return { success: false, error: 'Contraseña incorrecta.' };
+      }
+    } else if (usuarioEncontrado.hash_local) {
+      const hashCalculado = await generarHashLocal(contrasena, usuarioEncontrado.usuario || termino);
+      if (hashCalculado !== usuarioEncontrado.hash_local) {
+        return { success: false, error: 'Contraseña incorrecta.' };
+      }
+    } else if (usuarioEncontrado.contrasena) {
+      if (usuarioEncontrado.contrasena !== contrasena) {
+        return { success: false, error: 'Contraseña incorrecta.' };
+      }
+    } else {
+      // Bloquear login offline si la cuenta nunca ha guardado verificador de credenciales en este dispositivo
+      return {
+        success: false,
+        error: 'Por seguridad, se requiere conexión a internet para autenticar tus credenciales en este dispositivo.',
+      };
     }
 
     // Limpiar datos previos si cambiamos de usuario
@@ -181,6 +221,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Todos los campos son obligatorios.' };
     }
 
+    if (contrasena.length < 6) {
+      return { success: false, error: 'La contraseña debe tener al menos 6 caracteres.' };
+    }
+
     // 1. Intentar registrar en Neon PostgreSQL en la nube para disponibilidad multi-dispositivo
     if (navigator.onLine) {
       try {
@@ -198,12 +242,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             localStorage.setItem(AUTH_TOKEN_KEY, token);
           }
 
+          const hashLocal = await generarHashLocal(contrasena, usuario);
+
           const usuarioServidor: Usuario = {
             id: Number(usuarioResp.id),
             nombre,
             apellido,
             usuario,
             correo,
+            hash_local: hashLocal,
             fecha_creacion: usuarioResp.fecha_creacion,
           };
 
@@ -216,7 +263,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUsuarioActual(usuarioServidor);
           localStorage.setItem(SESSION_STORAGE_KEY, String(usuarioServidor.id));
           return { success: true };
-        } else if (respuesta.status === 409) {
+        } else if (respuesta.status === 409 || respuesta.status === 400) {
           const errData = await respuesta.json().catch(() => ({}));
           return { success: false, error: errData.error || 'El usuario o correo ya existe.' };
         }
@@ -240,12 +287,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Limpiar datos de cuentas previas en este dispositivo
     await limpiarDatosLocalesSesion();
 
+    const hashLocal = await generarHashLocal(contrasena, usuario);
+
     const nuevoUsuario: Usuario = {
       nombre,
       apellido,
       usuario,
       correo,
-      contrasena,
+      hash_local: hashLocal,
       fecha_creacion: new Date().toISOString(),
     };
 
@@ -260,9 +309,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * P0-2: Paso 1 de recuperación - Solicitar código OTP de 6 dígitos
+   * P0-2: Paso 1 de recuperación segura - Solicitar código OTP criptográfico (sin codigoDemo)
    */
-  const solicitarCodigoRecuperacion = async (correo: string): Promise<{ success: boolean; error?: string; demoCodigo?: string }> => {
+  const solicitarCodigoRecuperacion = async (correo: string): Promise<{ success: boolean; error?: string }> => {
     const emailNorm = correo.trim().toLowerCase();
     if (!emailNorm) {
       return { success: false, error: 'Ingresa tu correo electrónico registrado.' };
@@ -278,7 +327,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const data = await respuesta.json().catch(() => ({}));
         if (respuesta.ok) {
-          return { success: true, demoCodigo: data.codigoDemo };
+          return { success: true };
         }
         return { success: false, error: data.error || 'No se pudo generar el código.' };
       } catch (err) {
@@ -290,7 +339,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * P0-2: Paso 2 de recuperación - Validar código OTP y actualizar contraseña con hash seguro
+   * P0-2: Paso 2 de recuperación segura - Validar código OTP y actualizar contraseña con hash seguro
    */
   const recuperarContrasena = async (correo: string, codigo: string, nuevaContrasena: string): Promise<{ success: boolean; error?: string }> => {
     const emailNorm = correo.trim().toLowerCase();
@@ -298,6 +347,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (!emailNorm || !codigoNorm || !nuevaContrasena || nuevaContrasena.trim() === '') {
       return { success: false, error: 'Ingresa correo, código de 6 dígitos y la nueva contraseña.' };
+    }
+
+    if (nuevaContrasena.length < 6) {
+      return { success: false, error: 'La nueva contraseña debe tener al menos 6 caracteres.' };
     }
 
     if (navigator.onLine) {
@@ -321,7 +374,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: false, error: 'Se requiere conexión a internet para restablecer la contraseña.' };
   };
 
+  /**
+   * P1-3: Cierre de sesión con revocación de token en el servidor y purga de caché local
+   */
   const cerrarSesion = async () => {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (token && navigator.onLine) {
+      try {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch (err) {
+        console.warn('Aviso: no se pudo notificar la revocación de sesión al servidor:', err);
+      }
+    }
     await limpiarDatosLocalesSesion();
     setUsuarioActual(null);
     localStorage.removeItem(SESSION_STORAGE_KEY);

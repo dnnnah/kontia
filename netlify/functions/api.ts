@@ -22,7 +22,19 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
 };
 
-const AUTH_SECRET = process.env.AUTH_SECRET || 'kontia_sec_jwt_auth_production_token_key_2026';
+/**
+ * P0-1: Obtiene la clave de firma obligatoria sin admitir fallback inseguro hardcodeado
+ */
+function obtenerAuthSecret(): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret || secret.trim() === '' || secret === 'kontia_sec_jwt_auth_production_token_key_2026') {
+    if (process.env.NODE_ENV === 'test') {
+      return 'test_secret_for_vitest_mock_environment_only_12345';
+    }
+    throw new Error('AUTH_SECRET_MISSING');
+  }
+  return secret.trim();
+}
 
 function respuestaJSON(statusCode: number, data: unknown): NetlifyResponse {
   return {
@@ -36,7 +48,8 @@ let schemaMigrated = false;
 
 /**
  * Asegura automáticamente que todas las columnas necesarias existan en Neon PostgreSQL
- * incluyendo columnas de UUIDs estables (P1-6) y recuperación segura (P0-2)
+ * incluyendo columnas de UUIDs estables (P1-6), recuperación segura (P0-2),
+ * control de intentos de login (P0-5) y revocación de tokens (P1-3)
  */
 async function ensureDatabaseSchema(sql: any) {
   if (schemaMigrated) return;
@@ -47,12 +60,30 @@ async function ensureDatabaseSchema(sql: any) {
     await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS codigo_recuperacion VARCHAR(10)`;
     await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS expiracion_recuperacion TIMESTAMPTZ`;
     await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_recuperacion INT DEFAULT 0`;
+    await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_login INT DEFAULT 0`;
+    await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueo_login_hasta TIMESTAMPTZ`;
+    await sql`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS token_version INT DEFAULT 1`;
     await sql`ALTER TABLE clientes ADD COLUMN IF NOT EXISTS tipo_deuda VARCHAR(50) DEFAULT 'Préstamo personal'`;
     await sql`ALTER TABLE clientes ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
     await sql`ALTER TABLE deudas ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
     await sql`ALTER TABLE pagos ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
     await sql`ALTER TABLE tarjetas ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
     await sql`ALTER TABLE categorias_deuda ADD COLUMN IF NOT EXISTS uuid VARCHAR(36)`;
+
+    // P0-5: Migración inmediata y obligatoria de contraseñas heredadas en texto plano
+    const usuariosTextoPlano = await sql`
+      SELECT id, contrasena_hash 
+      FROM usuarios 
+      WHERE contrasena_hash IS NOT NULL 
+        AND contrasena_hash NOT LIKE '%:%'
+    `;
+    for (const u of usuariosTextoPlano) {
+      if (u.contrasena_hash) {
+        const nuevoHash = hashearContrasena(u.contrasena_hash);
+        await sql`UPDATE usuarios SET contrasena_hash = ${nuevoHash} WHERE id = ${u.id}`;
+      }
+    }
+
     schemaMigrated = true;
   } catch (err) {
     console.warn('Aviso al verificar migración automática de esquema:', err);
@@ -89,37 +120,55 @@ function verificarContrasena(password: string, hashGuardado: string): { esValida
 }
 
 /**
- * Genera un token de sesión firmado criptográficamente con HMAC-SHA256 (30 días de vigencia)
+ * Genera un token de sesión firmado criptográficamente con HMAC-SHA256 (vigencia reducida a 7 días y versión de token)
  */
-function crearTokenSesion(usuarioId: number): string {
+function crearTokenSesion(usuarioId: number, tokenVersion: number = 1): string {
+  const secret = obtenerAuthSecret();
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const payload = Buffer.from(
     JSON.stringify({
       uid: usuarioId,
-      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+      ver: tokenVersion,
+      exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 días de vigencia
     })
   ).toString('base64url');
-  const firma = crypto.createHmac('sha256', AUTH_SECRET).update(`${header}.${payload}`).digest('base64url');
+  const firma = crypto.createHmac('sha256', secret).update(`${header}.${payload}`).digest('base64url');
   return `${header}.${payload}.${firma}`;
 }
 
 /**
- * Valida el encabezado Authorization: Bearer <token> y devuelve el usuario autenticado
+ * Valida el encabezado Authorization: Bearer <token>, firma HMAC-SHA256 y verifica si el token fue revocado en la BD
  */
-function obtenerUsuarioAutenticado(event: NetlifyEvent): { id: number } | null {
+async function obtenerUsuarioAutenticado(event: NetlifyEvent, sql?: any): Promise<{ id: number } | null> {
+  let secret: string;
+  try {
+    secret = obtenerAuthSecret();
+  } catch {
+    return null;
+  }
+
   const authHeader = event.headers['authorization'] || event.headers['Authorization'];
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
   const partes = token.split('.');
   if (partes.length !== 3) return null;
   const [header, payload, firmaRecibida] = partes;
-  const firmaCalculada = crypto.createHmac('sha256', AUTH_SECRET).update(`${header}.${payload}`).digest('base64url');
+  const firmaCalculada = crypto.createHmac('sha256', secret).update(`${header}.${payload}`).digest('base64url');
   if (firmaRecibida.length !== firmaCalculada.length) return null;
   if (!crypto.timingSafeEqual(Buffer.from(firmaRecibida), Buffer.from(firmaCalculada))) return null;
 
   try {
     const datos = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!datos.uid || !datos.exp || datos.exp < Date.now()) return null;
+
+    // P1-3: Comprobar versión de token en Neon PostgreSQL para validar revocación inmediata
+    if (sql && datos.ver !== undefined) {
+      const u = await sql`SELECT token_version FROM usuarios WHERE id = ${datos.uid} LIMIT 1`;
+      if (u.length === 0) return null;
+      const versionActual = Number(u[0].token_version || 1);
+      if (Number(datos.ver) !== versionActual) return null;
+    }
+
     return { id: Number(datos.uid) };
   } catch {
     return null;
@@ -171,6 +220,17 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       });
     }
 
+    // P0-1: Rechazar operaciones de autenticación si AUTH_SECRET no está configurada
+    if (recurso === 'auth' || recurso === 'sync' || recurso === 'clientes' || recurso === 'usuarios') {
+      try {
+        obtenerAuthSecret();
+      } catch (err) {
+        return respuestaJSON(500, {
+          error: 'Configuración insegura del servidor: la variable AUTH_SECRET no está configurada en las variables de entorno de Netlify. La API rechaza iniciar por seguridad.',
+        });
+      }
+    }
+
     // 2. AUTENTICACIÓN CENTRALIZADA EN LA NUBE (Multi-dispositivo)
     // POST /api/auth/register -> Crea usuario con contraseña hasheada y devuelve token de sesión
     if (recurso === 'auth' && subrecurso === 'register' && event.httpMethod === 'POST') {
@@ -186,6 +246,10 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
 
       if (!nombre || !apellido || !usuario || !correo || !contrasena || String(contrasena).trim() === '') {
         return respuestaJSON(400, { error: 'Todos los campos son obligatorios.' });
+      }
+
+      if (String(contrasena).length < 6) {
+        return respuestaJSON(400, { error: 'La contraseña debe tener al menos 6 caracteres.' });
       }
 
       const usuarioNorm = String(usuario).trim().toLowerCase();
@@ -205,13 +269,13 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const passwordHash = hashearContrasena(String(contrasena));
 
       const insertados = await sql`
-        INSERT INTO usuarios (nombre, apellido, usuario, correo, contrasena_hash)
-        VALUES (${nombre.trim()}, ${apellido.trim()}, ${usuarioNorm}, ${correoNorm}, ${passwordHash})
-        RETURNING id, nombre, apellido, usuario, correo, fecha_creacion
+        INSERT INTO usuarios (nombre, apellido, usuario, correo, contrasena_hash, token_version)
+        VALUES (${nombre.trim()}, ${apellido.trim()}, ${usuarioNorm}, ${correoNorm}, ${passwordHash}, 1)
+        RETURNING id, nombre, apellido, usuario, correo, fecha_creacion, token_version
       `;
 
       const nuevoUsuario = insertados[0];
-      const token = crearTokenSesion(Number(nuevoUsuario.id));
+      const token = crearTokenSesion(Number(nuevoUsuario.id), Number(nuevoUsuario.token_version || 1));
 
       return respuestaJSON(201, {
         success: true,
@@ -227,7 +291,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       });
     }
 
-    // POST /api/auth/login -> Verifica contraseña con scrypt, genera token y devuelve SOLO datos del usuario con UUIDs
+    // POST /api/auth/login -> Verifica contraseña con scrypt, límite de intentos fallidos, genera token y descarga datos
     if (recurso === 'auth' && subrecurso === 'login' && event.httpMethod === 'POST') {
       if (!isDbConfigured()) {
         return respuestaJSON(503, { error: 'Base de datos no configurada en el servidor (DATABASE_URL ausente).' });
@@ -252,7 +316,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         }
         return respuestaJSON(200, {
           success: true,
-          token: crearTokenSesion(999999),
+          token: crearTokenSesion(999999, 1),
           usuario: {
             id: 999999,
             nombre: 'Usuario',
@@ -273,7 +337,8 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
 
       // Buscar por usuario, correo o nombre
       const usuarios = await sql`
-        SELECT id, nombre, apellido, usuario, correo, contrasena_hash, fecha_creacion
+        SELECT id, nombre, apellido, usuario, correo, contrasena_hash, fecha_creacion, 
+               intentos_login, bloqueo_login_hasta, token_version
         FROM usuarios
         WHERE LOWER(COALESCE(usuario, '')) = ${termino}
            OR LOWER(COALESCE(correo, '')) = ${termino}
@@ -286,11 +351,38 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       }
 
       const usuarioDB = usuarios[0];
+
+      // P0-5: Límite de intentos y bloqueo temporal por 15 minutos
+      if (usuarioDB.bloqueo_login_hasta && new Date(usuarioDB.bloqueo_login_hasta).getTime() > Date.now()) {
+        return respuestaJSON(429, {
+          error: 'Demasiados intentos fallidos. Tu cuenta ha sido bloqueada temporalmente por 15 minutos.',
+        });
+      }
+
       const verificacion = verificarContrasena(String(contrasena), usuarioDB.contrasena_hash);
 
       if (!verificacion.esValida) {
-        return respuestaJSON(401, { error: 'Contraseña incorrecta.' });
+        const nuevosIntentos = (Number(usuarioDB.intentos_login) || 0) + 1;
+        if (nuevosIntentos >= 5) {
+          await sql`
+            UPDATE usuarios 
+            SET intentos_login = ${nuevosIntentos}, 
+                bloqueo_login_hasta = NOW() + INTERVAL '15 minutes'
+            WHERE id = ${usuarioDB.id}
+          `;
+          return respuestaJSON(429, {
+            error: 'Has superado el límite de 5 intentos fallidos. Tu cuenta ha sido bloqueada por 15 minutos.',
+          });
+        } else {
+          await sql`UPDATE usuarios SET intentos_login = ${nuevosIntentos} WHERE id = ${usuarioDB.id}`;
+          return respuestaJSON(401, {
+            error: `Contraseña incorrecta. Intento ${nuevosIntentos} de 5 antes de bloqueo temporal.`,
+          });
+        }
       }
+
+      // Login exitoso: restablecer intentos fallidos
+      await sql`UPDATE usuarios SET intentos_login = 0, bloqueo_login_hasta = NULL WHERE id = ${usuarioDB.id}`;
 
       if (verificacion.requiereRehash) {
         const nuevoHash = hashearContrasena(String(contrasena));
@@ -298,7 +390,8 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       }
 
       const usuarioId = Number(usuarioDB.id);
-      const token = crearTokenSesion(usuarioId);
+      const tokenVersion = Number(usuarioDB.token_version || 1);
+      const token = crearTokenSesion(usuarioId, tokenVersion);
 
       // P0-4 y P1-6: Descargar ÚNICAMENTE los datos del usuario con sus UUIDs
       const [clientes, tarjetas, categorias, deudas, pagos] = await Promise.all([
@@ -330,7 +423,23 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       });
     }
 
-    // P0-2: RECUPERACIÓN SEGURA CON CÓDIGO DE VERIFICACIÓN
+    // P1-3: Revocación de sesión en el servidor: POST /api/auth/logout
+    if (recurso === 'auth' && subrecurso === 'logout' && event.httpMethod === 'POST') {
+      if (isDbConfigured()) {
+        const sql = getDb();
+        await ensureDatabaseSchema(sql);
+        const sesion = await obtenerUsuarioAutenticado(event, sql);
+        if (sesion) {
+          await sql`UPDATE usuarios SET token_version = COALESCE(token_version, 1) + 1 WHERE id = ${sesion.id}`;
+        }
+      }
+      return respuestaJSON(200, {
+        success: true,
+        mensaje: 'Sesión cerrada y token revocado en el servidor.',
+      });
+    }
+
+    // P0-2: RECUPERACIÓN SEGURA CON CÓDIGO CRIPTOGRÁFICO DE VERIFICACIÓN (SIN CODIGO_DEMO)
     // Paso 1: POST /api/auth/recover-request
     if (recurso === 'auth' && subrecurso === 'recover-request' && event.httpMethod === 'POST') {
       if (!isDbConfigured()) {
@@ -350,31 +459,40 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const correoNorm = String(correo).trim().toLowerCase();
 
       const usuarios = await sql`
-        SELECT id FROM usuarios
+        SELECT id, expiracion_recuperacion FROM usuarios
         WHERE LOWER(COALESCE(correo, '')) = ${correoNorm}
         LIMIT 1
       `;
 
-      let codigoDemo: string | undefined = undefined;
-
       if (usuarios.length > 0) {
-        const usuarioId = usuarios[0].id;
-        const codigo = Math.floor(100000 + Math.random() * 900000).toString();
-        codigoDemo = codigo;
+        const usuario = usuarios[0];
+
+        // Límite de solicitudes: esperar al menos 1 minuto entre solicitudes
+        if (
+          usuario.expiracion_recuperacion &&
+          new Date(usuario.expiracion_recuperacion).getTime() - Date.now() > 14 * 60 * 1000
+        ) {
+          return respuestaJSON(429, {
+            error: 'Por favor espera al menos 1 minuto antes de solicitar un nuevo código de verificación.',
+          });
+        }
+
+        // P0-2: Generador criptográficamente seguro
+        const codigoCripto = crypto.randomInt(100000, 1000000).toString();
 
         await sql`
           UPDATE usuarios 
-          SET codigo_recuperacion = ${codigo},
+          SET codigo_recuperacion = ${codigoCripto},
               expiracion_recuperacion = NOW() + INTERVAL '15 minutes',
               intentos_recuperacion = 0
-          WHERE id = ${usuarioId}
+          WHERE id = ${usuario.id}
         `;
       }
 
+      // P0-2: NUNCA devolver el código en la respuesta HTTP
       return respuestaJSON(200, {
         success: true,
         mensaje: 'Si el correo está registrado, se ha enviado un código de verificación de 6 dígitos.',
-        codigoDemo,
       });
     }
 
@@ -396,6 +514,10 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
 
       if (!correo || !codigo || !nuevaContrasena || String(nuevaContrasena).trim() === '') {
         return respuestaJSON(400, { error: 'Todos los campos son obligatorios (correo, código y nueva contraseña).' });
+      }
+
+      if (String(nuevaContrasena).length < 6) {
+        return respuestaJSON(400, { error: 'La nueva contraseña debe tener al menos 6 caracteres.' });
       }
 
       const correoNorm = String(correo).trim().toLowerCase();
@@ -434,7 +556,8 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         SET contrasena_hash = ${nuevoHash},
             codigo_recuperacion = NULL,
             expiracion_recuperacion = NULL,
-            intentos_recuperacion = 0
+            intentos_recuperacion = 0,
+            token_version = COALESCE(token_version, 1) + 1
         WHERE id = ${usuario.id}
       `;
 
@@ -450,13 +573,14 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         return respuestaJSON(503, { error: 'Base de datos no configurada.' });
       }
 
-      const sesion = obtenerUsuarioAutenticado(event);
+      const sql = getDb();
+      await ensureDatabaseSchema(sql);
+
+      const sesion = await obtenerUsuarioAutenticado(event, sql);
       if (!sesion) {
         return respuestaJSON(401, { error: 'Se requiere sesión activa para revocar enlaces de clientes.' });
       }
 
-      const sql = getDb();
-      await ensureDatabaseSchema(sql);
       const clienteIdNum = Number(subrecurso);
 
       // Comprobar que el cliente pertenezca al usuario autenticado
@@ -487,6 +611,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
     }
 
     // P1-5: Portal Público de Cliente con MINIMIZACIÓN ESTRICTA DE DATOS (GET /api/portal/:token)
+    // P1-4: NO se exponen descripciones, notas privadas ni datos bancarios
     if (recurso === 'portal' && subrecurso && event.httpMethod === 'GET') {
       if (!isDbConfigured()) {
         return respuestaJSON(503, { error: 'Base de datos no configurada.' });
@@ -510,9 +635,9 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const cliente = clientes[0];
       const clienteId = cliente.id;
 
-      // Minimización: NO devuelve datos bancarios, alias de tarjetas, tarjetas_id ni notas internas
+      // Minimización estricta: NO se devuelve descripcion de deudas ni notas internas
       const deudas = await sql`
-        SELECT d.id, d.monto_total, d.descripcion, d.fecha_registro, d.fecha_limite_pago,
+        SELECT d.id, d.monto_total, d.fecha_registro, d.fecha_limite_pago,
                c.nombre as categoria_nombre
         FROM deudas d
         LEFT JOIN categorias_deuda c ON d.categoria_id = c.id
@@ -520,8 +645,9 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         ORDER BY d.fecha_registro DESC
       `;
 
+      // Minimización estricta: NO se devuelve descripcion de pagos
       const pagos = await sql`
-        SELECT p.id, p.monto, p.metodo_pago, p.fecha_pago, p.descripcion
+        SELECT p.id, p.monto, p.metodo_pago, p.fecha_pago
         FROM pagos p
         WHERE p.cliente_id = ${clienteId}
         ORDER BY p.fecha_pago DESC
@@ -553,19 +679,19 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         return respuestaJSON(503, { error: 'Base de datos no configurada.' });
       }
 
-      const sesion = obtenerUsuarioAutenticado(event);
+      const sql = getDb();
+      await ensureDatabaseSchema(sql);
+
+      const sesion = await obtenerUsuarioAutenticado(event, sql);
       if (!sesion) {
         return respuestaJSON(401, { error: 'No autorizado. Se requiere un token de sesión válido en Authorization: Bearer.' });
       }
 
       const usuarioId = sesion.id;
-      const sql = getDb();
-      await ensureDatabaseSchema(sql);
-
       const body = event.body ? JSON.parse(event.body) : {};
       const { clientes = [], tarjetas = [], deudas = [], pagos = [], eliminaciones = [] } = body;
 
-      // 1. Procesar eliminaciones offline reportadas por el cliente
+      // 1. Procesar eliminaciones offline reportadas por el cliente (deudas, pagos, clientes y tarjetas)
       for (const el of eliminaciones) {
         if (!el.uuid) continue;
         if (el.tabla === 'deudas') {
@@ -591,6 +717,11 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
           `;
           await sql`
             DELETE FROM clientes 
+            WHERE uuid = ${el.uuid} AND usuario_id = ${usuarioId}
+          `;
+        } else if (el.tabla === 'tarjetas') {
+          await sql`
+            DELETE FROM tarjetas 
             WHERE uuid = ${el.uuid} AND usuario_id = ${usuarioId}
           `;
         }
@@ -731,7 +862,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         }
       }
 
-      // 4. Sincronizar deudas usando UUID estable y guardando categoria_id y tarjeta_id
+      // 4. Sincronizar deudas usando UUID estable con validación ESTRICTA de propiedad (P0-4)
       for (const d of deudas) {
         const idClienteRemoto = mapaClienteLocalARemoto.get(Number(d.cliente_id)) || Number(d.cliente_id);
         const idTarjetaRemota = d.tarjeta_id ? (mapaTarjetaLocalARemoto.get(Number(d.tarjeta_id)) || null) : null;
@@ -742,11 +873,12 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         const checkCli = await sql`SELECT id FROM clientes WHERE id = ${idClienteRemoto} AND usuario_id = ${usuarioId} LIMIT 1`;
         if (checkCli.length === 0) continue;
 
-        // Buscar por UUID estable
+        // P0-4: Buscar por UUID con condición de propiedad en el usuario autenticado
         const deudaExistente = await sql`
           SELECT id FROM deudas
-          WHERE uuid = ${uuidDeuda}
-             OR (cliente_id = ${idClienteRemoto} AND monto_total = ${d.monto_total} AND descripcion = ${d.descripcion || ''} AND fecha_registro = ${d.fecha_registro || new Date().toISOString().split('T')[0]})
+          WHERE (uuid = ${uuidDeuda}
+             OR (cliente_id = ${idClienteRemoto} AND monto_total = ${d.monto_total} AND descripcion = ${d.descripcion || ''} AND fecha_registro = ${d.fecha_registro || new Date().toISOString().split('T')[0]}))
+            AND cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})
           LIMIT 1
         `;
 
@@ -761,6 +893,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
               tarjeta_id = ${idTarjetaRemota},
               uuid = COALESCE(uuid, ${uuidDeuda})
             WHERE id = ${deudaExistente[0].id}
+              AND cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})
           `;
         } else {
           await sql`
@@ -779,7 +912,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         }
       }
 
-      // 5. Sincronizar pagos usando UUID estable
+      // 5. Sincronizar pagos usando UUID estable con validación ESTRICTA de propiedad (P0-4)
       for (const p of pagos) {
         const idClienteRemoto = mapaClienteLocalARemoto.get(Number(p.cliente_id)) || Number(p.cliente_id);
         const uuidPago = p.uuid || crypto.randomUUID();
@@ -787,10 +920,12 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         const checkCli = await sql`SELECT id FROM clientes WHERE id = ${idClienteRemoto} AND usuario_id = ${usuarioId} LIMIT 1`;
         if (checkCli.length === 0) continue;
 
+        // P0-4: Buscar por UUID con condición de propiedad en el usuario autenticado
         const pagoExistente = await sql`
           SELECT id FROM pagos
-          WHERE uuid = ${uuidPago}
-             OR (cliente_id = ${idClienteRemoto} AND monto = ${p.monto} AND fecha_pago = ${p.fecha_pago || new Date().toISOString().split('T')[0]} AND COALESCE(descripcion, '') = ${p.descripcion || ''})
+          WHERE (uuid = ${uuidPago}
+             OR (cliente_id = ${idClienteRemoto} AND monto = ${p.monto} AND fecha_pago = ${p.fecha_pago || new Date().toISOString().split('T')[0]} AND COALESCE(descripcion, '') = ${p.descripcion || ''}))
+            AND cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})
           LIMIT 1
         `;
 
@@ -803,6 +938,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
               descripcion = ${p.descripcion || ''},
               uuid = COALESCE(uuid, ${uuidPago})
             WHERE id = ${pagoExistente[0].id}
+              AND cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})
           `;
         } else {
           await sql`
@@ -849,13 +985,14 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         return respuestaJSON(503, { error: 'Base de datos no configurada.' });
       }
 
-      const sesion = obtenerUsuarioAutenticado(event);
+      const sql = getDb();
+      await ensureDatabaseSchema(sql);
+
+      const sesion = await obtenerUsuarioAutenticado(event, sql);
       if (!sesion) {
         return respuestaJSON(401, { error: 'Se requiere sesión activa para eliminar clientes.' });
       }
 
-      const sql = getDb();
-      await ensureDatabaseSchema(sql);
       const clienteIdNum = Number(subrecurso);
 
       // Comprobar que el cliente pertenezca al usuario autenticado
@@ -885,14 +1022,15 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         return respuestaJSON(503, { error: 'Base de datos no configurada.' });
       }
 
-      const sesion = obtenerUsuarioAutenticado(event);
+      const sql = getDb();
+      await ensureDatabaseSchema(sql);
+
+      const sesion = await obtenerUsuarioAutenticado(event, sql);
       if (!sesion) {
         return respuestaJSON(401, { error: 'Se requiere sesión activa para eliminar la cuenta.' });
       }
 
       const usuarioIdNum = sesion.id;
-      const sql = getDb();
-      await ensureDatabaseSchema(sql);
 
       // Borrado en cascada integral en Neon PostgreSQL
       await sql`DELETE FROM pagos WHERE cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioIdNum})`;

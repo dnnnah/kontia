@@ -74,8 +74,8 @@ export default function AuthView() {
     setError(null);
     setMensajeExito(null);
 
-    if (!regPassword || regPassword.trim() === '') {
-      setError('La contraseña no puede estar vacía.');
+    if (!regPassword || regPassword.length < 6) {
+      setError('La contraseña debe tener al menos 6 caracteres.');
       return;
     }
 
@@ -126,8 +126,8 @@ export default function AuthView() {
     setError(null);
     setMensajeExito(null);
 
-    if (!recNuevaPassword || recNuevaPassword.trim() === '') {
-      setError('La contraseña no puede estar vacía.');
+    if (!recNuevaPassword || recNuevaPassword.length < 6) {
+      setError('La nueva contraseña debe tener al menos 6 caracteres.');
       return;
     }
 
