@@ -1,16 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, CreditCard, User, LogOut } from 'lucide-react';
 import { inicializarCategoriasPorDefecto, asegurarCuentaPruebaLocal } from './db';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import DashboardView from './views/DashboardView';
-import ClienteDetalleView from './views/ClienteDetalleView';
-import PortalPublicoView from './views/PortalPublicoView';
-import TarjetasView from './views/TarjetasView';
-import AuthView from './views/AuthView';
 import PWAInstallPrompt from './components/PWAInstallPrompt';
 import UsuarioModal from './components/UsuarioModal';
 import ConfirmModal from './components/ConfirmModal';
+import AuthView from './views/AuthView';
+
+const DashboardView = lazy(() => import('./views/DashboardView'));
+const ClienteDetalleView = lazy(() => import('./views/ClienteDetalleView'));
+const PortalPublicoView = lazy(() => import('./views/PortalPublicoView'));
+const TarjetasView = lazy(() => import('./views/TarjetasView'));
 
 function Navbar() {
   const location = useLocation();
@@ -196,6 +197,15 @@ function Layout({ children }: { children: React.ReactNode }) {
   );
 }
 
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-[40vh] flex flex-col items-center justify-center p-4">
+      <img src="/logo.svg" alt="kontia" className="w-10 h-10 rounded-xl animate-pulse mb-2" />
+      <p className="text-xs font-semibold text-muted">Cargando...</p>
+    </div>
+  );
+}
+
 function AppGate() {
   const location = useLocation();
   const esPortal = location.pathname.startsWith('/portal');
@@ -204,9 +214,11 @@ function AppGate() {
   // El portal de clientes siempre es accesible públicamente sin inicio de sesión
   if (esPortal) {
     return (
-      <Routes>
-        <Route path="/portal/:token" element={<PortalPublicoView />} />
-      </Routes>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Routes>
+          <Route path="/portal/:token" element={<PortalPublicoView />} />
+        </Routes>
+      </Suspense>
     );
   }
 
@@ -227,11 +239,13 @@ function AppGate() {
 
   return (
     <Layout>
-      <Routes>
-        <Route path="/" element={<DashboardView />} />
-        <Route path="/clientes/:id" element={<ClienteDetalleView />} />
-        <Route path="/tarjetas" element={<TarjetasView />} />
-      </Routes>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Routes>
+          <Route path="/" element={<DashboardView />} />
+          <Route path="/clientes/:id" element={<ClienteDetalleView />} />
+          <Route path="/tarjetas" element={<TarjetasView />} />
+        </Routes>
+      </Suspense>
     </Layout>
   );
 }

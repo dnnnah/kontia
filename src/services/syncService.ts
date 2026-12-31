@@ -423,3 +423,39 @@ export async function eliminarCuentaCompleta(usuarioId: number): Promise<void> {
   }
   localStorage.removeItem(AUTH_TOKEN_KEY);
 }
+
+/**
+ * Sincroniza la actualización del perfil del usuario autenticado con Neon PostgreSQL
+ */
+export async function actualizarPerfilEnNube(datos: {
+  nombre: string;
+  apellido: string;
+  usuario: string;
+  correo: string;
+  contrasena?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const token = obtenerTokenAutenticacion();
+  if (!navigator.onLine || !token) {
+    return { success: true };
+  }
+
+  try {
+    const res = await fetch('/api/auth/profile', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(datos),
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      return { success: false, error: errData.error || 'No se pudo actualizar el perfil en la nube.' };
+    }
+
+    return { success: true };
+  } catch {
+    return { success: true };
+  }
+}

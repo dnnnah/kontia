@@ -3,6 +3,7 @@ import { X, User, Lock, KeyRound, Mail, AlertTriangle, Trash2 } from 'lucide-rea
 import { db } from '../db';
 import { Usuario } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { generarHashLocal } from '../utils/crypto';
 import ConfirmModal from './ConfirmModal';
 
 interface Props {
@@ -13,7 +14,7 @@ interface Props {
 }
 
 export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }: Props) {
-  const { eliminarCuenta } = useAuth();
+  const { eliminarCuenta, actualizarUsuarioLocal } = useAuth();
   const [nombre, setNombre] = useState('');
   const [apellido, setApellido] = useState('');
   const [usuario, setUsuario] = useState('');
@@ -33,8 +34,8 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
       setApellido(usuarioActual.apellido || '');
       setUsuario(usuarioActual.usuario || '');
       setCorreo(usuarioActual.correo || '');
-      setContrasena(usuarioActual.contrasena || '');
-      setConfirmarContrasena(usuarioActual.contrasena || '');
+      setContrasena('');
+      setConfirmarContrasena('');
     } else {
       setNombre('');
       setApellido('');
@@ -62,8 +63,13 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
       return;
     }
 
-    if (!contrasena) {
+    if (!esEdicion && !contrasena) {
       setError('Por favor ingresa una contraseña.');
+      return;
+    }
+
+    if (contrasena && contrasena.length < 6) {
+      setError('La contraseña debe tener al menos 6 caracteres.');
       return;
     }
 
@@ -74,24 +80,42 @@ export default function UsuarioModal({ isOpen, onClose, usuarioActual, onSaved }
 
     setCargando(true);
     try {
+      const usuarioNorm = usuario.trim().toLowerCase();
+      const correoNorm = correo.trim().toLowerCase();
+      const hashLocal = contrasena ? await generarHashLocal(contrasena, usuarioNorm) : undefined;
+
       if (esEdicion && usuarioActual?.id) {
-        await db.usuarios.update(usuarioActual.id, {
+        if (!usuarioActual.es_local) {
+          const { actualizarPerfilEnNube } = await import('../services/syncService');
+          const resNube = await actualizarPerfilEnNube({
+            nombre: nombre.trim(),
+            apellido: apellido.trim(),
+            usuario: usuarioNorm,
+            correo: correoNorm,
+            ...(contrasena ? { contrasena } : {}),
+          });
+          if (!resNube.success) {
+            setError(resNube.error || 'No se pudo actualizar el perfil en el servidor.');
+            return;
+          }
+        }
+
+        const cambios: Partial<Usuario> = {
           nombre: nombre.trim(),
           apellido: apellido.trim(),
-          usuario: usuario.trim().toLowerCase(),
-          correo: correo.trim().toLowerCase(),
-          contrasena,
-        });
-        import('../services/syncService').then(({ sincronizarConNube }) => {
-          sincronizarConNube().catch(() => {});
-        });
+          usuario: usuarioNorm,
+          correo: correoNorm,
+          ...(hashLocal ? { hash_local: hashLocal, contrasena: '' } : {}),
+        };
+        await db.usuarios.update(usuarioActual.id, cambios);
+        actualizarUsuarioLocal(cambios);
       } else {
         await db.usuarios.add({
           nombre: nombre.trim(),
           apellido: apellido.trim(),
-          usuario: usuario.trim().toLowerCase(),
-          correo: correo.trim().toLowerCase(),
-          contrasena,
+          usuario: usuarioNorm,
+          correo: correoNorm,
+          hash_local: hashLocal,
           fecha_creacion: new Date().toISOString(),
         });
       }

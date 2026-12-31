@@ -15,12 +15,43 @@ interface NetlifyResponse {
   body: string;
 }
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Content-Type': 'application/json; charset=utf-8',
-};
+function getCorsHeaders(): Record<string, string> {
+  const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim() || process.env.URL?.trim() || '*';
+  return {
+    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  };
+}
+
+function parseJsonBody<T = Record<string, unknown>>(body: string | null): { ok: true; data: T } | { ok: false } {
+  if (!body) return { ok: true, data: {} as T };
+  try {
+    const parsed = JSON.parse(body);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { ok: true, data: parsed as T };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function parsePositiveInt(value: string | undefined): number | null {
+  if (!value || !/^\d+$/.test(value)) return null;
+  const num = Number(value);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 /**
  * P0-1: Obtiene la clave de firma obligatoria sin admitir fallback inseguro hardcodeado
@@ -39,7 +70,7 @@ function obtenerAuthSecret(): string {
 function respuestaJSON(statusCode: number, data: unknown): NetlifyResponse {
   return {
     statusCode,
-    headers: CORS_HEADERS,
+    headers: getCorsHeaders(),
     body: JSON.stringify(data),
   };
 }
@@ -179,7 +210,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
   if (event.httpMethod === 'OPTIONS') {
     return {
       statusCode: 204,
-      headers: CORS_HEADERS,
+      headers: getCorsHeaders(),
       body: '',
     };
   }
@@ -204,7 +235,8 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
           await sql`SELECT 1`;
           dbStatus = 'connected';
         } catch (error) {
-          dbStatus = `error: ${error instanceof Error ? error.message : String(error)}`;
+          console.error('Error de conexión en /api/health:', error);
+          dbStatus = 'error';
         }
       }
 
@@ -241,8 +273,11 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const sql = getDb();
       await ensureDatabaseSchema(sql);
 
-      const body = event.body ? JSON.parse(event.body) : {};
-      const { nombre, apellido, usuario, correo, contrasena } = body;
+      const parsedBody = parseJsonBody(event.body);
+      if (!parsedBody.ok) {
+        return respuestaJSON(400, { error: 'Cuerpo JSON inválido.' });
+      }
+      const { nombre, apellido, usuario, correo, contrasena } = parsedBody.data as Record<string, string>;
 
       if (!nombre || !apellido || !usuario || !correo || !contrasena || String(contrasena).trim() === '') {
         return respuestaJSON(400, { error: 'Todos los campos son obligatorios.' });
@@ -300,8 +335,11 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const sql = getDb();
       await ensureDatabaseSchema(sql);
 
-      const body = event.body ? JSON.parse(event.body) : {};
-      const { usuarioOEmail, contrasena } = body;
+      const parsedBody = parseJsonBody(event.body);
+      if (!parsedBody.ok) {
+        return respuestaJSON(400, { error: 'Cuerpo JSON inválido.' });
+      }
+      const { usuarioOEmail, contrasena } = parsedBody.data as Record<string, string>;
 
       if (!usuarioOEmail || !contrasena) {
         return respuestaJSON(400, { error: 'Ingresa tu usuario/correo y contraseña.' });
@@ -309,8 +347,8 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
 
       const termino = String(usuarioOEmail).trim().toLowerCase();
 
-      // Soporte para cuenta de prueba local/sandbox preconfigurada
-      if (termino === 'prueba' || termino === 'prueba@kontia.local') {
+      // Soporte opcional para cuenta de prueba solo si ENABLE_DEMO_ACCOUNT=true en el servidor
+      if (process.env.ENABLE_DEMO_ACCOUNT === 'true' && (termino === 'prueba' || termino === 'prueba@kontia.local')) {
         if (contrasena !== 'prueba' && contrasena !== 'prueba123') {
           return respuestaJSON(401, { error: 'Contraseña incorrecta para la cuenta de prueba.' });
         }
@@ -439,6 +477,82 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       });
     }
 
+    // PUT /api/auth/profile -> Actualiza los datos del perfil del usuario autenticado
+    if (recurso === 'auth' && subrecurso === 'profile' && event.httpMethod === 'PUT') {
+      if (!isDbConfigured()) {
+        return respuestaJSON(503, { error: 'Base de datos no configurada.' });
+      }
+
+      const sql = getDb();
+      await ensureDatabaseSchema(sql);
+
+      const sesion = await obtenerUsuarioAutenticado(event, sql);
+      if (!sesion) {
+        return respuestaJSON(401, { error: 'Se requiere sesión activa para actualizar el perfil.' });
+      }
+
+      const parsedBody = parseJsonBody(event.body);
+      if (!parsedBody.ok) {
+        return respuestaJSON(400, { error: 'Cuerpo JSON inválido.' });
+      }
+
+      const { nombre, apellido, usuario, correo, contrasena } = parsedBody.data as Record<string, string>;
+      if (!nombre?.trim() || !apellido?.trim() || !usuario?.trim() || !correo?.trim()) {
+        return respuestaJSON(400, { error: 'Nombre, apellido, usuario y correo son obligatorios.' });
+      }
+
+      if (contrasena !== undefined && contrasena !== '' && String(contrasena).length < 6) {
+        return respuestaJSON(400, { error: 'La contraseña debe tener al menos 6 caracteres.' });
+      }
+
+      const usuarioNorm = String(usuario).trim().toLowerCase();
+      const correoNorm = String(correo).trim().toLowerCase();
+
+      const conflicto = await sql`
+        SELECT id FROM usuarios
+        WHERE (LOWER(usuario) = ${usuarioNorm} OR LOWER(correo) = ${correoNorm})
+          AND id <> ${sesion.id}
+        LIMIT 1
+      `;
+
+      if (conflicto.length > 0) {
+        return respuestaJSON(409, { error: 'El nombre de usuario o correo ya está en uso por otra cuenta.' });
+      }
+
+      if (contrasena && String(contrasena).trim() !== '') {
+        const nuevoHash = hashearContrasena(String(contrasena));
+        await sql`
+          UPDATE usuarios
+          SET nombre = ${nombre.trim()},
+              apellido = ${apellido.trim()},
+              usuario = ${usuarioNorm},
+              correo = ${correoNorm},
+              contrasena_hash = ${nuevoHash}
+          WHERE id = ${sesion.id}
+        `;
+      } else {
+        await sql`
+          UPDATE usuarios
+          SET nombre = ${nombre.trim()},
+              apellido = ${apellido.trim()},
+              usuario = ${usuarioNorm},
+              correo = ${correoNorm}
+          WHERE id = ${sesion.id}
+        `;
+      }
+
+      return respuestaJSON(200, {
+        success: true,
+        usuario: {
+          id: sesion.id,
+          nombre: nombre.trim(),
+          apellido: apellido.trim(),
+          usuario: usuarioNorm,
+          correo: correoNorm,
+        },
+      });
+    }
+
     // P0-2: RECUPERACIÓN SEGURA CON CÓDIGO CRIPTOGRÁFICO DE VERIFICACIÓN (SIN CODIGO_DEMO)
     // Paso 1: POST /api/auth/recover-request
     if (recurso === 'auth' && subrecurso === 'recover-request' && event.httpMethod === 'POST') {
@@ -449,8 +563,11 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const sql = getDb();
       await ensureDatabaseSchema(sql);
 
-      const body = event.body ? JSON.parse(event.body) : {};
-      const { correo } = body;
+      const parsedBody = parseJsonBody(event.body);
+      if (!parsedBody.ok) {
+        return respuestaJSON(400, { error: 'Cuerpo JSON inválido.' });
+      }
+      const { correo } = parsedBody.data as Record<string, string>;
 
       if (!correo) {
         return respuestaJSON(400, { error: 'Ingresa tu correo electrónico registrado.' });
@@ -509,8 +626,11 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       const sql = getDb();
       await ensureDatabaseSchema(sql);
 
-      const body = event.body ? JSON.parse(event.body) : {};
-      const { correo, codigo, nuevaContrasena } = body;
+      const parsedBody = parseJsonBody(event.body);
+      if (!parsedBody.ok) {
+        return respuestaJSON(400, { error: 'Cuerpo JSON inválido.' });
+      }
+      const { correo, codigo, nuevaContrasena } = parsedBody.data as Record<string, string>;
 
       if (!correo || !codigo || !nuevaContrasena || String(nuevaContrasena).trim() === '') {
         return respuestaJSON(400, { error: 'Todos los campos son obligatorios (correo, código y nueva contraseña).' });
@@ -545,7 +665,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         return respuestaJSON(400, { error: 'El código de verificación ha expirado. Solicita uno nuevo.' });
       }
 
-      if (!usuario.codigo_recuperacion || usuario.codigo_recuperacion.trim() !== codigoTrim) {
+      if (!usuario.codigo_recuperacion || !timingSafeEqualStr(usuario.codigo_recuperacion.trim(), codigoTrim)) {
         await sql`UPDATE usuarios SET intentos_recuperacion = COALESCE(intentos_recuperacion, 0) + 1 WHERE id = ${usuario.id}`;
         return respuestaJSON(400, { error: 'Código de verificación incorrecto.' });
       }
@@ -581,7 +701,10 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         return respuestaJSON(401, { error: 'Se requiere sesión activa para revocar enlaces de clientes.' });
       }
 
-      const clienteIdNum = Number(subrecurso);
+      const clienteIdNum = parsePositiveInt(subrecurso);
+      if (!clienteIdNum) {
+        return respuestaJSON(400, { error: 'ID de cliente inválido.' });
+      }
 
       // Comprobar que el cliente pertenezca al usuario autenticado
       const cli = await sql`
@@ -594,8 +717,14 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         return respuestaJSON(404, { error: 'Cliente no encontrado o no pertenece a tu cuenta.' });
       }
 
-      const body = event.body ? JSON.parse(event.body) : {};
-      const nuevoToken = body.token_compartir || crypto.randomUUID();
+      const parsedBody = parseJsonBody(event.body);
+      if (!parsedBody.ok) {
+        return respuestaJSON(400, { error: 'Cuerpo JSON inválido.' });
+      }
+      const tokenSolicitado = typeof parsedBody.data.token_compartir === 'string' ? parsedBody.data.token_compartir.trim() : '';
+      const esTokenValido = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tokenSolicitado)
+        || /^[0-9a-f]{64}$/i.test(tokenSolicitado);
+      const nuevoToken = esTokenValido ? tokenSolicitado : crypto.randomBytes(32).toString('hex');
 
       await sql`
         UPDATE clientes 
@@ -688,8 +817,17 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
       }
 
       const usuarioId = sesion.id;
-      const body = event.body ? JSON.parse(event.body) : {};
-      const { clientes = [], tarjetas = [], deudas = [], pagos = [], eliminaciones = [] } = body;
+      const parsedBody = parseJsonBody(event.body);
+      if (!parsedBody.ok) {
+        return respuestaJSON(400, { error: 'Cuerpo JSON inválido.' });
+      }
+      const rawBody = parsedBody.data;
+      const clientes = Array.isArray(rawBody.clientes) ? rawBody.clientes : [];
+      const tarjetas = Array.isArray(rawBody.tarjetas) ? rawBody.tarjetas : [];
+      const categorias = Array.isArray(rawBody.categorias) ? rawBody.categorias : [];
+      const deudas = Array.isArray(rawBody.deudas) ? rawBody.deudas : [];
+      const pagos = Array.isArray(rawBody.pagos) ? rawBody.pagos : [];
+      const eliminaciones = Array.isArray(rawBody.eliminaciones) ? rawBody.eliminaciones : [];
 
       // 1. Procesar eliminaciones offline reportadas por el cliente (deudas, pagos, clientes y tarjetas)
       for (const el of eliminaciones) {
@@ -741,18 +879,25 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         const tipoDeudaStr = c.tipo_deuda || c.tipo_cliente || 'Préstamo personal';
         const uuidCliente = c.uuid || crypto.randomUUID();
 
-        const clienteExistente = await sql`
-          SELECT id, usuario_id FROM clientes 
-          WHERE (uuid = ${uuidCliente} OR token_compartir = ${c.token_compartir || ''})
-          LIMIT 1
-        `;
+        const tokenCompartir = typeof c.token_compartir === 'string' && c.token_compartir.trim() !== ''
+          ? c.token_compartir.trim()
+          : null;
+
+        const clienteExistente = tokenCompartir
+          ? await sql`
+              SELECT id, usuario_id FROM clientes 
+              WHERE (uuid = ${uuidCliente} OR token_compartir = ${tokenCompartir})
+                AND usuario_id = ${usuarioId}
+              LIMIT 1
+            `
+          : await sql`
+              SELECT id, usuario_id FROM clientes 
+              WHERE uuid = ${uuidCliente} AND usuario_id = ${usuarioId}
+              LIMIT 1
+            `;
 
         let idRemotoCliente: number;
         if (clienteExistente.length > 0) {
-          if (clienteExistente[0].usuario_id && Number(clienteExistente[0].usuario_id) !== usuarioId) {
-            continue;
-          }
-
           idRemotoCliente = Number(clienteExistente[0].id);
           await sql`
             UPDATE clientes SET
@@ -836,7 +981,6 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
 
       // Mapa de ID local de categoría -> ID remoto
       const mapaCategoriaLocalARemoto = new Map<number, number>();
-      const categorias = body.categorias || [];
       for (const cat of categorias) {
         if (!cat.nombre) continue;
         const uuidCat = cat.uuid || crypto.randomUUID();
@@ -862,12 +1006,17 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         }
       }
 
+      // Mapa de ID local de deuda -> ID remoto (para asociar pagos.deuda_id)
+      const mapaDeudaLocalARemoto = new Map<number, number>();
+
       // 4. Sincronizar deudas usando UUID estable con validación ESTRICTA de propiedad (P0-4)
       for (const d of deudas) {
         const idClienteRemoto = mapaClienteLocalARemoto.get(Number(d.cliente_id)) || Number(d.cliente_id);
         const idTarjetaRemota = d.tarjeta_id ? (mapaTarjetaLocalARemoto.get(Number(d.tarjeta_id)) || null) : null;
         const idCategoriaRemota = d.categoria_id ? (mapaCategoriaLocalARemoto.get(Number(d.categoria_id)) || null) : null;
         const uuidDeuda = d.uuid || crypto.randomUUID();
+        const montoTotal = Number(d.monto_total);
+        if (!Number.isFinite(montoTotal) || montoTotal < 0) continue;
 
         // Validar que el cliente pertenezca a este usuario
         const checkCli = await sql`SELECT id FROM clientes WHERE id = ${idClienteRemoto} AND usuario_id = ${usuarioId} LIMIT 1`;
@@ -877,45 +1026,56 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         const deudaExistente = await sql`
           SELECT id FROM deudas
           WHERE (uuid = ${uuidDeuda}
-             OR (cliente_id = ${idClienteRemoto} AND monto_total = ${d.monto_total} AND descripcion = ${d.descripcion || ''} AND fecha_registro = ${d.fecha_registro || new Date().toISOString().split('T')[0]}))
+             OR (cliente_id = ${idClienteRemoto} AND monto_total = ${montoTotal} AND descripcion = ${d.descripcion || ''} AND fecha_registro = ${d.fecha_registro || new Date().toISOString().split('T')[0]}))
             AND cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})
           LIMIT 1
         `;
 
+        let idRemotoDeuda: number;
         if (deudaExistente.length > 0) {
+          idRemotoDeuda = Number(deudaExistente[0].id);
           await sql`
             UPDATE deudas SET
-              monto_total = ${d.monto_total},
+              monto_total = ${montoTotal},
               descripcion = ${d.descripcion || ''},
               fecha_registro = ${d.fecha_registro || new Date().toISOString().split('T')[0]},
               fecha_limite_pago = ${d.fecha_limite_pago || null},
               categoria_id = ${idCategoriaRemota},
               tarjeta_id = ${idTarjetaRemota},
               uuid = COALESCE(uuid, ${uuidDeuda})
-            WHERE id = ${deudaExistente[0].id}
+            WHERE id = ${idRemotoDeuda}
               AND cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})
           `;
         } else {
-          await sql`
+          const nuevaDeuda = await sql`
             INSERT INTO deudas (uuid, cliente_id, categoria_id, tarjeta_id, monto_total, descripcion, fecha_registro, fecha_limite_pago)
             VALUES (
               ${uuidDeuda},
               ${idClienteRemoto},
               ${idCategoriaRemota},
               ${idTarjetaRemota},
-              ${d.monto_total},
+              ${montoTotal},
               ${d.descripcion || ''},
               ${d.fecha_registro || new Date().toISOString().split('T')[0]},
               ${d.fecha_limite_pago || null}
             )
+            RETURNING id
           `;
+          idRemotoDeuda = Number(nuevaDeuda[0].id);
+        }
+
+        if (d.id) {
+          mapaDeudaLocalARemoto.set(Number(d.id), idRemotoDeuda);
         }
       }
 
       // 5. Sincronizar pagos usando UUID estable con validación ESTRICTA de propiedad (P0-4)
       for (const p of pagos) {
         const idClienteRemoto = mapaClienteLocalARemoto.get(Number(p.cliente_id)) || Number(p.cliente_id);
+        const idDeudaRemota = p.deuda_id ? (mapaDeudaLocalARemoto.get(Number(p.deuda_id)) || null) : null;
         const uuidPago = p.uuid || crypto.randomUUID();
+        const montoPago = Number(p.monto);
+        if (!Number.isFinite(montoPago) || montoPago <= 0) continue;
 
         const checkCli = await sql`SELECT id FROM clientes WHERE id = ${idClienteRemoto} AND usuario_id = ${usuarioId} LIMIT 1`;
         if (checkCli.length === 0) continue;
@@ -924,7 +1084,7 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         const pagoExistente = await sql`
           SELECT id FROM pagos
           WHERE (uuid = ${uuidPago}
-             OR (cliente_id = ${idClienteRemoto} AND monto = ${p.monto} AND fecha_pago = ${p.fecha_pago || new Date().toISOString().split('T')[0]} AND COALESCE(descripcion, '') = ${p.descripcion || ''}))
+             OR (cliente_id = ${idClienteRemoto} AND monto = ${montoPago} AND fecha_pago = ${p.fecha_pago || new Date().toISOString().split('T')[0]} AND COALESCE(descripcion, '') = ${p.descripcion || ''}))
             AND cliente_id IN (SELECT id FROM clientes WHERE usuario_id = ${usuarioId})
           LIMIT 1
         `;
@@ -932,7 +1092,8 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         if (pagoExistente.length > 0) {
           await sql`
             UPDATE pagos SET
-              monto = ${p.monto},
+              monto = ${montoPago},
+              deuda_id = COALESCE(${idDeudaRemota}, deuda_id),
               metodo_pago = ${p.metodo_pago || 'efectivo'},
               fecha_pago = ${p.fecha_pago || new Date().toISOString().split('T')[0]},
               descripcion = ${p.descripcion || ''},
@@ -946,8 +1107,8 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
             VALUES (
               ${uuidPago},
               ${idClienteRemoto},
-              null,
-              ${p.monto},
+              ${idDeudaRemota},
+              ${montoPago},
               ${p.metodo_pago || 'efectivo'},
               ${p.fecha_pago || new Date().toISOString().split('T')[0]},
               ${p.descripcion || ''}
@@ -993,7 +1154,10 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
         return respuestaJSON(401, { error: 'Se requiere sesión activa para eliminar clientes.' });
       }
 
-      const clienteIdNum = Number(subrecurso);
+      const clienteIdNum = parsePositiveInt(subrecurso);
+      if (!clienteIdNum) {
+        return respuestaJSON(400, { error: 'ID de cliente inválido.' });
+      }
 
       // Comprobar que el cliente pertenezca al usuario autenticado
       const cli = await sql`
@@ -1048,9 +1212,12 @@ export const handler = async (event: NetlifyEvent): Promise<NetlifyResponse> => 
 
     return respuestaJSON(404, { error: `Ruta no encontrada: ${event.httpMethod} ${event.path}` });
   } catch (error) {
+    console.error('Error interno en la API serverless:', error);
     return respuestaJSON(500, {
       error: 'Error interno en la API serverless',
-      detalles: error instanceof Error ? error.message : String(error),
+      ...(process.env.NODE_ENV !== 'production'
+        ? { detalles: error instanceof Error ? error.message : String(error) }
+        : {}),
     });
   }
 };

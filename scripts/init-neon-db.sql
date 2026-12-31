@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS usuarios (
     codigo_recuperacion VARCHAR(10),
     expiracion_recuperacion TIMESTAMPTZ,
     intentos_recuperacion INT DEFAULT 0,
+    intentos_login INT DEFAULT 0,
+    bloqueo_login_hasta TIMESTAMPTZ,
+    token_version INT DEFAULT 1,
     fecha_creacion TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -23,6 +26,9 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo VARCHAR(150);
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS codigo_recuperacion VARCHAR(10);
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS expiracion_recuperacion TIMESTAMPTZ;
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_recuperacion INT DEFAULT 0;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS intentos_login INT DEFAULT 0;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS bloqueo_login_hasta TIMESTAMPTZ;
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS token_version INT DEFAULT 1;
 
 -- 2. Tabla de Tarjetas de Crédito / Débito Bancarias
 CREATE TABLE IF NOT EXISTS tarjetas (

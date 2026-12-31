@@ -1,5 +1,11 @@
 # kontia
 
+![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/Neon-PostgreSQL-00E599?logo=postgresql&logoColor=black)
+![License: MIT](https://img.shields.io/badge/License-MIT-slate)
+
 > Aplicación Web Progresiva (PWA) offline-first para el control inteligente de cobros, deudas compartidas, tarjetas bancarias y portales públicos para deudores en tiempo real.
 
 ---
@@ -8,7 +14,7 @@
 
 kontia elimina la fricción social y operativa de cobrar mediante la transparencia de portales de consulta individuales en tiempo real y el control riguroso de fechas de corte y límites de pago de tarjetas bancarias.
 
-* **Arquitectura Offline-First:** Persistencia local instantánea mediante IndexedDB (Dexie.js v3) con funcionamiento autónomo y reactivo sin requerir conexión a internet.
+* **Arquitectura Offline-First:** Persistencia local instantánea mediante IndexedDB (Dexie.js v4, esquema v3) con funcionamiento autónomo y reactivo sin requerir conexión a internet.
 * **Portal Público de Transparencia:** Cada cliente cuenta con un enlace de solo lectura (/portal/:token) con token criptográfico de 64 caracteres para consultar cargos, abonos y saldo en tiempo real.
 * **Privacidad y Revocación de Enlaces:** Posibilidad de revocar y regenerar enlaces públicos inmediatamente desde el panel de administración, aplicando minimización estricta de datos (sin exponer teléfonos ni datos bancarios internos).
 * **Módulo de Tarjetas Bancarias de México:** Identidad visual oficial y gradientes para instituciones financieras líderes (BBVA, Nu, Citibanamex, Santander, Banorte, HSBC, Hey Banco, Mercado Pago, Liverpool) con selección de red (VISA, Mastercard, AMEX).
@@ -78,27 +84,52 @@ kontia elimina la fricción social y operativa de cobrar mediante la transparenc
 
 ---
 
-## Comandos de Desarrollo
+## Comandos de Desarrollo (Bun)
+
+Para desarrollo local se utiliza **Bun** (mientras que CI/CD en GitHub Actions y el despliegue en Netlify ejecutan **Node.js / npm**):
 
 ```bash
 # Instalar dependencias
-npm install
+bun install
 
 # Iniciar servidor de desarrollo
-npm run dev
+bun run dev
 
 # Validar tipado TypeScript
-npm run lint
+bun run lint
 
 # Ejecutar suite de pruebas unitarias (Vitest)
-npm run test
+bun run test
 
 # Ejecutar pruebas E2E (Playwright)
-npm run test:e2e
+bun run test:e2e
 
 # Compilar para producción (Service Worker y precache PWA)
-npm run build
+bun run build
 ```
+
+---
+
+## Variables de Entorno y Base de Datos
+
+Para habilitar la sincronización en la nube con Neon PostgreSQL y Netlify Functions:
+
+1. Copia el archivo de ejemplo:
+   ```bash
+   cp .env.example .env
+   ```
+2. Configura `DATABASE_URL` con tu cadena de conexión de Neon PostgreSQL y genera un `AUTH_SECRET` seguro:
+   ```bash
+   openssl rand -hex 32
+   ```
+3. Ejecuta el script de inicialización en tu base de datos Neon:
+   ```bash
+   psql "$DATABASE_URL" -f scripts/init-neon-db.sql
+   ```
+
+> **Modo Demo Offline:** Puedes probar la aplicación directamente en el navegador sin configurar base de datos usando la cuenta de prueba local desde la pantalla de inicio de sesión.
+>
+> **Recuperación de contraseña (OTP):** El endpoint `/api/auth/recover-request` genera y almacena el código criptográfico de 6 dígitos en Neon PostgreSQL; para envío automático por correo en producción, conecta un proveedor transaccional (como Resend o Postmark).
 
 ---
 
@@ -126,3 +157,9 @@ Respuesta esperada:
   }
 }
 ```
+
+---
+
+## Licencia
+
+Distribuido bajo la licencia [MIT](LICENSE).
