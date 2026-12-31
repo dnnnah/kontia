@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { db, inicializarCategoriasPorDefecto, limpiarDatosLocalesSesion, asegurarCuentaPruebaLocal } from '../db';
 import { Usuario } from '../types';
 import { hidratarDatosDesdeNube, AUTH_TOKEN_KEY } from '../services/syncService';
+import { generarHashLocal } from '../utils/crypto';
 
 interface RegisterData {
   nombre: string;
@@ -21,24 +22,12 @@ interface AuthContextType {
   recuperarContrasena: (correo: string, codigo: string, nuevaContrasena: string) => Promise<{ success: boolean; error?: string }>;
   cerrarSesion: () => Promise<void>;
   eliminarCuenta: () => Promise<void>;
+  actualizarUsuarioLocal: (datos: Partial<Usuario>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const SESSION_STORAGE_KEY = 'kontia_active_user_id';
-
-/**
- * P0-3: Genera un hash criptográfico local usando Web Crypto API (SHA-256) con salt
- * para permitir la verificación offline estricta de contraseña sin almacenarla en texto plano.
- */
-async function generarHashLocal(contrasena: string, usuario: string): Promise<string> {
-  const enc = new TextEncoder();
-  const data = enc.encode(`${usuario.toLowerCase()}:${contrasena}:kontia_offline_auth_salt_2026`);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [usuarioActual, setUsuarioActual] = useState<Usuario | null>(null);
@@ -407,6 +396,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem(AUTH_TOKEN_KEY);
   };
 
+  const actualizarUsuarioLocal = (datos: Partial<Usuario>) => {
+    setUsuarioActual((prev) => (prev ? { ...prev, ...datos } : prev));
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -419,6 +412,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         recuperarContrasena,
         cerrarSesion,
         eliminarCuenta,
+        actualizarUsuarioLocal,
       }}
     >
       {children}

@@ -1,7 +1,9 @@
 {
-  "name": "finanzas-control-pwa",
+  "name": "kontia",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "description": "PWA offline-first para control inteligente de cobros, deudas, tarjetas bancarias y portales públicos en tiempo real.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
